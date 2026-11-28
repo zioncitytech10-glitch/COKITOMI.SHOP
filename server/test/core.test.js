@@ -78,12 +78,18 @@ test("CJ research preserves every returned variant and its available fields usin
   } };
   const discovery = new ProductDiscovery({
     cj, config: { maxCandidates: 1, retailMultiplier: 2.5, paymentFeeRate: 0.03 },
-    supabase: { async saveRecommendations(rows) { saved = rows; } },
+    supabase: { async saveRecommendations(rows) {
+      saved = rows;
+      return { total: 1, created: 0, refreshed: 1, refreshedByStatus: { approved: 1 } };
+    } },
   });
   const result = await discovery.research({ keywords: ["teddy bear"], productFlags: [0] });
   assert.equal(result.searched, 1);
-  assert.equal(result.saved, 1);
-  assert.equal(result.diagnostics.recommendationsSaved, 1);
+  assert.equal(result.saved, 0, "an approved record refreshed by CJ research is not reported as newly saved");
+  assert.equal(result.diagnostics.recommendationsSaved, 0);
+  assert.equal(result.diagnostics.recommendationsCreated, 0);
+  assert.equal(result.diagnostics.recommendationsRefreshed, 1);
+  assert.deepEqual(result.diagnostics.recommendationsRefreshedByStatus, { approved: 1 });
   assert.deepEqual(stockLookups, ["variant-b"]);
   const variants = saved[0].variant_data.variants;
   assert.equal(variants.length, 2);
@@ -99,6 +105,40 @@ test("CJ research preserves every returned variant and its available fields usin
   assert.equal(saved[0].variant_data.total_variants_returned, 2);
   assert.equal(saved[0].variant_data.variants_inspected, 2);
   assert.equal(saved[0].variant_data.variants_truncated, false);
+});
+
+test("recommendation save reports created records separately from refreshed protected review states", async () => {
+  const requests = [];
+  const supabase = new SupabaseService({
+    url: "https://example.supabase.co", publishableKey: "public-test", serviceRoleKey: "server-test",
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      if (options.method === "GET") {
+        return Response.json([{ cj_product_id: "existing-approved", status: "approved", deleted_at: null }]);
+      }
+      return Response.json([{ cj_product_id: "existing-approved" }, { cj_product_id: "brand-new" }]);
+    },
+  });
+
+  const result = await supabase.saveRecommendations([
+    { cj_product_id: "existing-approved", status: "pending", title: "Existing teddy" },
+    { cj_product_id: "brand-new", status: "pending", title: "New teddy" },
+  ]);
+
+  assert.deepEqual(result, {
+    total: 2,
+    created: 1,
+    refreshed: 1,
+    refreshedByStatus: { approved: 1 },
+  });
+  assert.equal(requests.length, 2);
+  assert.match(decodeURIComponent(requests[0].url), /select=cj_product_id,status,deleted_at/);
+  assert.match(decodeURIComponent(requests[0].url), /cj_product_id=in\.\("existing-approved","brand-new"\)/);
+  assert.equal(requests[1].options.method, "POST");
+  assert.deepEqual(JSON.parse(requests[1].options.body), [
+    { cj_product_id: "existing-approved", title: "Existing teddy" },
+    { cj_product_id: "brand-new", title: "New teddy" },
+  ], "upsert payload must not overwrite existing review statuses");
 });
 
 test("CJ discovery reconciles every unique candidate without hiding rejected, skipped, or failed products", async () => {

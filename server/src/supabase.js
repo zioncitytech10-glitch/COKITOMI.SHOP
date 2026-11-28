@@ -165,12 +165,44 @@ export class SupabaseService {
   }
 
   async saveRecommendations(rows) {
+    if (!Array.isArray(rows)) throw new TypeError("recommendation rows must be an array");
+    if (!rows.length) {
+      return { total: 0, created: 0, refreshed: 0, refreshedByStatus: {} };
+    }
+
+    // Read the prior review state before merging. The upsert intentionally omits
+    // status so that CJ research never re-opens an approved/rejected/trashed record.
+    const productIds = [...new Set(rows.map((row) => String(row?.cj_product_id || "").trim()).filter(Boolean))];
+    if (productIds.length !== rows.length) throw new TypeError("every recommendation requires a CJ product ID");
+    const quotedIds = productIds.map((id) => `"${id.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`);
+    const previous = await this.#db(
+      `product_recommendations?select=cj_product_id,status,deleted_at&cj_product_id=in.(${encodeURIComponent(quotedIds.join(","))})`
+    );
+    const priorByProductId = new Map(previous.map((row) => [row.cj_product_id, row]));
+    const refreshedByStatus = {};
+    let refreshed = 0;
+
+    for (const productId of productIds) {
+      const prior = priorByProductId.get(productId);
+      if (!prior) continue;
+      refreshed++;
+      const status = prior.deleted_at ? "trash" : String(prior.status || "unknown");
+      refreshedByStatus[status] = (refreshedByStatus[status] || 0) + 1;
+    }
+
     // Merge by CJ product ID; preserve prior review status and admin decision.
-    return this.#db("product_recommendations?on_conflict=cj_product_id", {
+    await this.#db("product_recommendations?on_conflict=cj_product_id", {
       method: "POST",
       body: rows.map(({ status, ...row }) => row),
       query: "",
     });
+
+    return {
+      total: rows.length,
+      created: rows.length - refreshed,
+      refreshed,
+      refreshedByStatus,
+    };
   }
 
   async checkConnectivity() {

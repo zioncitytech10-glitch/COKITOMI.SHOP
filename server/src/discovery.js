@@ -198,6 +198,10 @@ export class ProductDiscovery {
       rateLimitDeferrals: 0,
       evaluationFailures: 0,
       recommendationsSaved: 0,
+      recommendationsCreated: 0,
+      recommendationsRefreshed: 0,
+      recommendationsRefreshedByStatus: {},
+      recommendationsProcessed: 0,
       productsFilteredAsIrrelevant: 0,
       candidateOutcomes: [],
       productChecks: [],
@@ -372,8 +376,20 @@ export class ProductDiscovery {
 
     if (recommendations.length) {
       try {
-        await this.supabase.saveRecommendations(recommendations);
-        diagnostics.recommendationsSaved = recommendations.length;
+        const saved = await this.supabase.saveRecommendations(recommendations);
+        // Older test doubles and integrations can omit the summary; they represent
+        // the historic insert-only behavior and therefore count as newly created.
+        const created = Number.isSafeInteger(saved?.created) ? saved.created : recommendations.length;
+        const refreshed = Number.isSafeInteger(saved?.refreshed) ? saved.refreshed : 0;
+        diagnostics.recommendationsCreated = created;
+        diagnostics.recommendationsRefreshed = refreshed;
+        diagnostics.recommendationsRefreshedByStatus = saved?.refreshedByStatus && typeof saved.refreshedByStatus === "object"
+          ? saved.refreshedByStatus
+          : {};
+        diagnostics.recommendationsProcessed = Number.isSafeInteger(saved?.total) ? saved.total : recommendations.length;
+        // Kept for API compatibility: "saved" now means newly created, not an
+        // existing record that was merely refreshed by the upsert.
+        diagnostics.recommendationsSaved = created;
       } catch (error) {
         recordFailure("supabase_save", error);
         error.discoveryDiagnostics = diagnostics;

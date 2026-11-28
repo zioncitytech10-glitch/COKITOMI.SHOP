@@ -89,7 +89,23 @@ export async function renderSupplierView(host, api) {
         ? " Diagnostics: " + d.failures.map((item) => `${item.phase}: ${item.classification}${item.providerCode ? ` (code ${item.providerCode})` : ""}${item.endpoint ? ` at ${item.endpoint}` : ""}${item.productId ? ` for product ${item.productId}` : ""}${item.requestId ? ` [CJ request ${item.requestId}]` : ""}${item.stage ? ` [stage ${item.stage}]` : ""}${item.errorType ? ` [${item.errorType}]` : ""}${item.referenceHint ? ` [${item.referenceHint}]` : ""}`).join("; ")
         : "";
       const reconciliation = d.reconciliation?.reconciled === false ? " Candidate accounting requires review." : "";
-      notice.textContent = `Research complete for ${category.options[category.selectedIndex].text}. ${result.saved ?? 0} recommendation record${result.saved === 1 ? "" : "s"} saved. Searches: ${d.searchesSucceeded ?? 0}/${d.searchesAttempted ?? 0} successful; CJ products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}.${reconciliation}${failureSummary}`;
+      const created = Number.isSafeInteger(d.recommendationsCreated) ? d.recommendationsCreated : (result.saved ?? 0);
+      const refreshed = Number.isSafeInteger(d.recommendationsRefreshed) ? d.recommendationsRefreshed : 0;
+      const refreshedByStatus = d.recommendationsRefreshedByStatus && typeof d.recommendationsRefreshedByStatus === "object"
+        ? d.recommendationsRefreshedByStatus
+        : {};
+      const refreshedStatuses = Object.entries(refreshedByStatus)
+        .filter(([, count]) => Number(count) > 0)
+        .map(([name, count]) => `${count} ${name}`)
+        .join(", ");
+      const recordSummary = `${created ? `${created} new recommendation record${created === 1 ? "" : "s"} created` : "No new recommendation records created"}.${refreshed ? ` ${refreshed} existing recommendation record${refreshed === 1 ? "" : "s"} refreshed${refreshedStatuses ? ` (${refreshedStatuses})` : ""}; its existing review status was preserved.` : ""}`;
+      const preferredStatus = created || refreshedByStatus.pending ? "pending"
+        : refreshedByStatus.approved ? "approved"
+          : refreshedByStatus.rejected ? "rejected"
+            : refreshedByStatus.trash ? "trash"
+              : status.value;
+      status.value = preferredStatus;
+      notice.textContent = `Research complete for ${category.options[category.selectedIndex].text}. ${recordSummary} Searches: ${d.searchesSucceeded ?? 0}/${d.searchesAttempted ?? 0} successful; CJ products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}.${reconciliation}${failureSummary}`;
       const outcomes = Array.isArray(d.candidateOutcomes) ? d.candidateOutcomes : [];
       for (const item of outcomes) {
         const label = `${String(item.outcome || "unknown").replaceAll("_", " ")}: ${item.title || item.productId || "CJ product"} — ${item.reason || "No reason returned"}`;
