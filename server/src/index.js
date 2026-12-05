@@ -6,6 +6,11 @@ import { CjClient } from "./cj-client.js";
 import { ProductDiscovery } from "./discovery.js";
 import { AliExpressClient } from "./aliexpress-client.js";
 import { AliExpressDiscovery } from "./aliexpress-discovery.js";
+import { AccessGuard } from "./cse/access-guard.js";
+import { PriceGuard } from "./cse/price-guard.js";
+import { FraudMonitor } from "./cse/fraud-monitor.js";
+import { PayGuard } from "./cse/pay-guard.js";
+import { OrderGuard } from "./cse/order-guard.js";
 import { SupabaseService } from "./supabase.js";
 import { runConnectivityDiagnostic } from "./diagnostics.js";
 import {
@@ -53,6 +58,31 @@ const aliexpressDiscovery = new AliExpressDiscovery({
   aliexpress,
   config,
   supabase,
+});
+
+const accessGuard = new AccessGuard({
+  supabase,
+  adminUserIds: config.adminUserIds,
+  ipHashSalt: config.supabaseServiceRoleKey.slice(0, 24),
+});
+
+const priceGuard = new PriceGuard({
+  supabase,
+  signingSecret: config.supabaseServiceRoleKey,
+});
+
+const fraudMonitor = new FraudMonitor();
+
+const payGuard = new PayGuard({
+  stripeSecretKey: config.stripeSecretKey,
+  stripeWebhookSecret: config.stripeWebhookSecret,
+  storefrontBaseUrl: config.storefrontBaseUrl,
+  supabase,
+});
+
+const orderGuard = new OrderGuard({
+  supabase,
+  aliexpress,
 });
 
 const oauthCallbackHits = new Map();
@@ -129,20 +159,19 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readRawBody(req, maxBytes = MAX_BODY) {
   let raw = "";
-
   for await (const chunk of req) {
     raw += chunk;
-
-    if (raw.length > MAX_BODY) {
-      throw Object.assign(
-        new Error("Request body too large"),
-        { status: 413 },
-      );
+    if (raw.length > maxBytes) {
+      throw Object.assign(new Error("Request body too large"), { status: 413 });
     }
   }
+  return raw;
+}
 
+async function readJson(req) {
+  const raw = await readRawBody(req, MAX_BODY);
   if (!raw) return {};
 
   try {
@@ -191,6 +220,169 @@ const server = createServer(async (req, res) => {
     // Health check
     if (req.method === "GET" && url.pathname === "/healthz") {
       return send(res, 200, { ok: true });
+    }
+
+    const clientIp = accessGuard.extractClientIp(req);
+
+    // Public checkout configuration status (no secrets)
+    if (req.method === "GET" && url.pathname === "/api/checkout/config") {
+      return send(res, 200, {
+        paymentEnabled: payGuard.isConfigured(),
+        freeUsShippingThreshold: 75,
+        standardUsShippingFee: 6.99,
+        internationalShippingFee: 14.99,
+      });
+    }
+
+    // PriceGuard authoritative server-side cart quote
+    if (req.method === "POST" && url.pathname === "/api/checkout/quote") {
+      const rl = accessGuard.checkRateLimit({ bucket: "checkout_quote", subject: clientIp, maxRequests: 40, windowMs: 60_000 });
+      if (!rl.allowed) {
+        return send(res, 429, { error: "Too many quote requests. Please wait a moment." });
+      }
+      const body = await readJson(req);
+      const quote = await priceGuard.calculateAuthoritativeQuote(body);
+      if (quote.clientPriceTampered) {
+        void accessGuard.logSecurityEvent({
+          eventType: "priceguard_client_price_mismatch",
+          severity: "warn",
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { total: quote.total },
+        });
+      }
+      const { clientPriceTampered, ...publicQuote } = quote;
+      return send(res, 200, { quote: publicQuote });
+    }
+
+    // PriceGuard + FraudMonitor + OrderGuard Reservation + PayGuard Session
+    if (req.method === "POST" && url.pathname === "/api/checkout/session") {
+      const rl = accessGuard.checkRateLimit({ bucket: "checkout_session", subject: clientIp, maxRequests: 12, windowMs: 60_000 });
+      if (!rl.allowed) {
+        return send(res, 429, { error: "Too many checkout attempts. Please wait a minute and try again." });
+      }
+      const body = await readJson(req);
+      const customer = await accessGuard.verifyCustomer(req.headers.authorization);
+      const shippingInfo = priceGuard.validateShippingInput(body);
+      const quote = await priceGuard.calculateAuthoritativeQuote({
+        items: body.items,
+        discountCode: body.discountCode,
+        shippingAddress: shippingInfo.shippingAddress,
+      });
+
+      const ipHash = accessGuard.hashIp(clientIp);
+      const fraud = fraudMonitor.evaluateCheckout({
+        ipHash,
+        email: shippingInfo.email,
+        quote,
+        shippingAddress: shippingInfo.shippingAddress,
+        clientPriceTampered: quote.clientPriceTampered,
+      });
+
+      if (fraud.decision === "block") {
+        void accessGuard.logSecurityEvent({
+          eventType: "fraudmonitor_checkout_blocked",
+          severity: "high",
+          actorId: customer?.id || null,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { score: fraud.score, reasons: fraud.reasons.join(",") },
+        });
+        return send(res, 403, {
+          error: "Checkout could not be processed automatically due to security verification. Please contact support.",
+        });
+      }
+
+      if (fraud.decision === "review" || quote.clientPriceTampered) {
+        void accessGuard.logSecurityEvent({
+          eventType: "fraudmonitor_checkout_flagged_for_review",
+          severity: "warn",
+          actorId: customer?.id || null,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { score: fraud.score, reasons: fraud.reasons.join(",") },
+        });
+      }
+
+      let sessionRow;
+      try {
+        sessionRow = await supabase.createCheckoutSessionWithReservations({
+          p_user_id: customer?.id || null,
+          p_email: shippingInfo.email,
+          p_currency: quote.currency,
+          p_items: quote.items,
+          p_shipping_name: shippingInfo.shippingName,
+          p_shipping_address: shippingInfo.shippingAddress,
+          p_discount_code: quote.discountCode,
+          p_subtotal: quote.subtotal,
+          p_discount_total: quote.discountTotal,
+          p_shipping_total: quote.shippingTotal,
+          p_tax_total: quote.taxTotal,
+          p_total: quote.total,
+          p_quote_hash: quote.quoteHash,
+          p_fraud_score: fraud.score,
+          p_fraud_decision: fraud.decision,
+          p_fraud_reasons: fraud.reasons,
+          p_ttl_minutes: 20,
+        });
+      } catch (error) {
+        if (error.providerCode === "23514" || error.providerCode === "22023") {
+          return send(res, 409, { error: "One or more items in your bag are out of stock or no longer available." });
+        }
+        throw error;
+      }
+
+      if (!payGuard.isConfigured()) {
+        return send(res, 503, {
+          error: "Checkout quote and 20-minute stock reservation succeeded, but live card capture is awaiting Stripe gateway credentials.",
+          code: "PAYMENT_PROVIDER_NOT_CONFIGURED",
+          checkoutSessionId: sessionRow?.id || null,
+          quote: {
+            currency: quote.currency,
+            subtotal: quote.subtotal,
+            discountTotal: quote.discountTotal,
+            shippingTotal: quote.shippingTotal,
+            taxTotal: quote.taxTotal,
+            total: quote.total,
+          },
+        });
+      }
+
+      const stripeCheckout = await payGuard.createStripeCheckoutForSession(sessionRow);
+      return send(res, 200, {
+        checkoutSessionId: sessionRow.id,
+        checkoutUrl: stripeCheckout.checkoutUrl,
+        provider: stripeCheckout.provider,
+      });
+    }
+
+    // PayGuard Stripe Webhook (raw body HMAC verification + idempotency ledger)
+    if (req.method === "POST" && url.pathname === "/api/webhooks/stripe") {
+      const signature = req.headers["stripe-signature"];
+      const raw = await readRawBody(req, 64 * 1024);
+      const outcome = await payGuard.handleStripeWebhook(raw, signature);
+      if (outcome.processed && outcome.order) {
+        void accessGuard.logSecurityEvent({
+          eventType: "payguard_order_paid",
+          severity: "info",
+          orderId: outcome.order.id,
+          route: url.pathname,
+          details: { orderNumber: outcome.order.order_number, total: Number(outcome.order.total) },
+        });
+      }
+      return send(res, 200, { received: true, duplicate: Boolean(outcome.duplicate) });
+    }
+
+    // Authenticated Customer Order History
+    if (req.method === "GET" && url.pathname === "/api/orders/mine") {
+      const rl = accessGuard.checkRateLimit({ bucket: "customer_orders", subject: clientIp, maxRequests: 30, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many requests" });
+      const customer = await accessGuard.verifyCustomer(req.headers.authorization);
+      if (!customer) {
+        return send(res, 401, { error: "Customer sign-in required" });
+      }
+      const orders = await supabase.listCustomerOrders(customer.id);
+      return send(res, 200, { orders });
     }
 
     // AliExpress OAuth 2.0 callback (protected by signed single-use state + rate limit)
@@ -299,6 +491,98 @@ const server = createServer(async (req, res) => {
         return order
           ? send(res, 200, { order })
           : send(res, 404, { error: "Order not found" });
+      }
+
+      if (req.method === "PATCH" && orderMatch) {
+        const id = orderMatch[1];
+        if (!UUID_PATTERN.test(id)) {
+          return send(res, 400, { error: "Invalid order ID" });
+        }
+        const body = await readJson(req);
+        const updated = await orderGuard.updateOrderByAdmin(id, body);
+        void accessGuard.logSecurityEvent({
+          eventType: "admin_order_updated",
+          severity: "info",
+          actorId: admin.id,
+          rawIp: clientIp,
+          route: url.pathname,
+          orderId: id,
+          details: { status: updated?.status || null, fraudDecision: updated?.fraud_decision || null },
+        });
+        return send(res, 200, { order: updated });
+      }
+
+      const orderFulfilMatch = url.pathname.match(/^\/api\/admin\/orders\/([^/]+)\/prepare-fulfilment$/);
+      if (req.method === "POST" && orderFulfilMatch) {
+        const id = orderFulfilMatch[1];
+        if (!UUID_PATTERN.test(id)) return send(res, 400, { error: "Invalid order ID" });
+        const order = await supabase.getOrder(id);
+        if (!order) return send(res, 404, { error: "Order not found" });
+        const plan = orderGuard.buildSupplierFulfilmentPlan(order);
+        return send(res, 200, plan);
+      }
+
+      // Admin PriceGuard Discount Codes & CSE Security Audit Logs
+      if (req.method === "GET" && url.pathname === "/api/admin/discounts") {
+        return send(res, 200, { discounts: await supabase.listDiscountCodes() });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/discounts") {
+        const body = await readJson(req);
+        const code = String(body.code || "").trim().toUpperCase();
+        const discountType = body.discount_type;
+        const discountValue = Number(body.discount_value);
+        const minSubtotal = Number(body.min_subtotal || 0);
+        if (!/^[A-Z0-9_-]{3,40}$/.test(code)) {
+          return send(res, 400, { error: "Code must be 3–40 uppercase letters, numbers, hyphens or underscores" });
+        }
+        if (!["percent", "fixed"].includes(discountType)) {
+          return send(res, 400, { error: "discount_type must be percent or fixed" });
+        }
+        if (!Number.isFinite(discountValue) || discountValue <= 0 || (discountType === "percent" && discountValue > 50)) {
+          return send(res, 400, { error: "Invalid discount value (percent discounts are capped at 50%)" });
+        }
+        if (!Number.isFinite(minSubtotal) || minSubtotal < 0) {
+          return send(res, 400, { error: "Invalid minimum subtotal" });
+        }
+        try {
+          const discount = await supabase.createDiscountCode({
+            code,
+            description: typeof body.description === "string" ? body.description.slice(0, 300) : null,
+            discount_type: discountType,
+            discount_value: discountValue,
+            min_subtotal: minSubtotal,
+            is_active: true,
+          });
+          void accessGuard.logSecurityEvent({
+            eventType: "admin_discount_created",
+            severity: "info",
+            actorId: admin.id,
+            rawIp: clientIp,
+            route: url.pathname,
+            details: { code, discountType, discountValue },
+          });
+          return send(res, 201, { discount });
+        } catch (error) {
+          if (error.providerCode === "23505") {
+            return send(res, 409, { error: "A discount code with that name already exists" });
+          }
+          throw error;
+        }
+      }
+
+      const discountMatch = url.pathname.match(/^\/api\/admin\/discounts\/(\d+)$/);
+      if (req.method === "PATCH" && discountMatch) {
+        const body = await readJson(req);
+        if (typeof body.is_active !== "boolean") {
+          return send(res, 400, { error: "is_active boolean is required" });
+        }
+        const updated = await supabase.updateDiscountCode(discountMatch[1], { is_active: body.is_active });
+        return updated ? send(res, 200, { discount: updated }) : send(res, 404, { error: "Discount not found" });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/admin/security/logs") {
+        return send(res, 200, { logs: await supabase.listSecurityAuditLogs(80) });
       }
 
       // Read-only customer management

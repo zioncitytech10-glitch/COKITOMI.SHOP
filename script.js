@@ -47,7 +47,8 @@
       ["collections", "Collections", "collections.html"],
       ["about", "Our Story", "about.html"],
       ["faq", "FAQ", "faq.html"],
-      ["contact", "Contact", "contact.html"]
+      ["contact", "Contact", "contact.html"],
+      ["account", "My Account", "account.html"]
     ];
     const headerHost = document.getElementById("siteHeader");
     if (headerHost) {
@@ -72,7 +73,7 @@
           <p>For every hug that needs sending. ♡</p>
           <nav class="footer-links" aria-label="Footer navigation">
             <a href="shop.html">Shop</a><a href="collections.html">Collections</a><a href="about.html">Our story</a>
-            <a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="cart.html">Shopping bag</a>
+            <a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="account.html">My account</a><a href="cart.html">Shopping bag</a>
           </nav>
           <small>© <span>${new Date().getFullYear()}</span> COKITOMI.SHOP. All rights reserved.</small>
           <p class="demo-disclaimer">Demonstration storefront · Product availability is unconfirmed</p>
@@ -88,10 +89,10 @@
           <div class="cart-items" id="cartItems"></div>
           <div class="cart-bottom">
             <div class="subtotal"><span>Subtotal</span><strong id="cartSubtotal">$0.00</strong></div>
-            <p>Shipping and taxes calculated at checkout.</p>
-            <button class="button button-dark checkout-button" type="button" disabled>Checkout unavailable</button>
+            <p>Shipping and promo codes verified at checkout.</p>
+            <a class="button button-dark checkout-button" id="drawerCheckoutBtn" href="checkout.html">Proceed to Checkout</a>
             <a class="cart-page-link" href="cart.html">View shopping bag</a>
-            <small>Checkout will be available after secure payment integration.</small>
+            <small>Protected by COKITOMI PriceGuard · Free US shipping over $75.</small>
           </div>
         </aside>`;
     }
@@ -250,7 +251,7 @@
             <input id="productQuantity" type="number" min="1" step="1" value="1" inputmode="numeric">
             <button class="button button-dark" type="button" data-add-to-bag="${product.id}" data-quantity-input="productQuantity">Add to Bag</button>
           </div>
-          <p class="detail-checkout-note">Checkout is not available yet.</p>
+          <p class="detail-checkout-note">Protected by COKITOMI PriceGuard · Free US shipping over $75.</p>
         </div>
       </div>
       <section class="related-section" aria-labelledby="relatedTitle">
@@ -332,7 +333,10 @@
     if (pageSubtotal) pageSubtotal.textContent = hasUnavailable ? "Unavailable" : money(subtotal);
     const pageCount = document.getElementById("cartPageCount");
     if (pageCount) pageCount.textContent = `${count} item${count === 1 ? "" : "s"}`;
-    // Checkout intentionally remains disabled on both the drawer and cart page.
+    const drawerCheckoutBtn = document.getElementById("drawerCheckoutBtn");
+    if (drawerCheckoutBtn) drawerCheckoutBtn.style.display = count > 0 ? "" : "none";
+    const pageCheckoutBtn = document.getElementById("pageCheckoutBtn");
+    if (pageCheckoutBtn) pageCheckoutBtn.style.display = count > 0 ? "" : "none";
   }
 
   function saveCart() {

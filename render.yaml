@@ -21,6 +21,12 @@ services:
         value: "1200"
       - key: ALIEXPRESS_ORDERING_ENABLED
         value: "false"
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STOREFRONT_BASE_URL
+        value: https://zioncitytech10-glitch.github.io/COKITOMI.SHOP
       - key: CJ_API_KEY
         sync: false
       - key: SUPABASE_URL

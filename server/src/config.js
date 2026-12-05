@@ -76,6 +76,10 @@ export function loadConfig(env = process.env) {
     aliexpressOauthAuthorizeUrl: aliexpressOauthAuthorizeUrl.toString(),
     aliexpressRequestIntervalMs: Math.max(500, Number(env.ALIEXPRESS_REQUEST_INTERVAL_MS || 1200)),
     aliexpressOrderingEnabled: String(env.ALIEXPRESS_ORDERING_ENABLED || "false").toLowerCase() === "true",
+    stripeSecretKey: cleanOptionalSecret(env.STRIPE_SECRET_KEY),
+    stripeWebhookSecret: cleanOptionalSecret(env.STRIPE_WEBHOOK_SECRET),
+    storefrontBaseUrl: cleanOptionalSecret(env.STOREFRONT_BASE_URL)
+      || (allowedOrigins[0] ? `${allowedOrigins[0]}/COKITOMI.SHOP` : "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP"),
     supabaseUrl: supabaseUrl.toString().replace(/\/$/, ""),
     supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY,
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,

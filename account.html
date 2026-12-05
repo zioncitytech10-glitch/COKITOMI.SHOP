@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="Manage your COKITOMI customer profile and track your gift orders.">
+  <title>My Account &amp; Orders | COKITOMI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="account">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div id="siteHeader"></div>
+
+  <main id="main-content" class="page-main">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a><span> / </span><span>My Account</span>
+    </nav>
+
+    <header class="page-intro">
+      <p class="eyebrow">CUSTOMER ACCOUNT</p>
+      <h1>Your <em>orders &amp; profile.</em></h1>
+      <p>Sign in to view your gift orders, delivery status, and saved profile details.</p>
+    </header>
+
+    <section id="customerAuthPanel" class="checkout-form-panel account-card">
+      <h2 id="customerAuthHeading">Sign in or create an account</h2>
+      <form id="customerAuthForm" class="checkout-grid">
+        <label class="checkout-field checkout-field-full">
+          <span>Email address</span>
+          <input id="custEmail" name="email" type="email" autocomplete="email" required>
+        </label>
+        <label class="checkout-field checkout-field-full">
+          <span>Password (min. 8 characters)</span>
+          <input id="custPassword" name="password" type="password" minlength="8" autocomplete="current-password" required>
+        </label>
+        <div class="account-auth-actions checkout-field-full">
+          <button id="custSignInBtn" class="button button-dark" type="submit">Sign In</button>
+          <button id="custSignUpBtn" class="button button-light" type="button">Create Account</button>
+        </div>
+      </form>
+      <p id="custAuthNotice" class="checkout-note" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="customerPortalPanel" class="cart-page-layout" hidden>
+      <div class="checkout-form-panel">
+        <div class="account-head-row">
+          <h2>Order history &amp; tracking</h2>
+          <button id="custSignOutBtn" class="button button-light" type="button">Sign Out</button>
+        </div>
+        <div id="customerOrdersHost"><p class="checkout-note">Loading your orders…</p></div>
+      </div>
+
+      <aside class="cart-page-summary">
+        <h2>Saved profile</h2>
+        <form id="customerProfileForm" class="checkout-grid">
+          <label class="checkout-field checkout-field-full">
+            <span>Full name</span>
+            <input id="profileFullName" name="fullName" type="text">
+          </label>
+          <label class="checkout-field checkout-field-full">
+            <span>Phone</span>
+            <input id="profilePhone" name="phone" type="tel">
+          </label>
+          <button class="button button-dark checkout-field-full" type="submit">Save Profile</button>
+        </form>
+        <p id="profileNotice" class="checkout-note" role="status" aria-live="polite"></p>
+      </aside>
+    </section>
+  </main>
+
+  <div id="siteFooter"></div>
+  <div id="sharedCart"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-client.js"></script>
+  <script src="products.js"></script>
+  <script src="script.js"></script>
+  <script src="account.js"></script>
+</body>
+</html>

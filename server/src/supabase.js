@@ -70,6 +70,21 @@ export class SupabaseService {
       : null;
   }
 
+  async verifyUser(authorization) {
+    if (!authorization?.startsWith("Bearer ")) return null;
+    const jwt = authorization.slice(7);
+    const response = await this.fetchImpl(`${this.url}/auth/v1/user`, {
+      headers: {
+        apikey: this.publishableKey,
+        Authorization: `Bearer ${jwt}`,
+      },
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (!response?.ok) return null;
+    const user = await response.json().catch(() => null);
+    return user?.id ? { id: user.id, email: user.email || null } : null;
+  }
+
   async #db(path, { method = "GET", body, query = "", exactCount = false, range = "0-0" } = {}) {
     const isModernApiKey =
       this.serviceRoleKey.startsWith("sb_secret_") ||
@@ -662,12 +677,174 @@ export class SupabaseService {
         }],
       });
       return rows[0] || null;
-    } catch (error) {
+      } catch (error) {
       if (["PGRST205", "42P01"].includes(error?.providerCode)) {
         return { migrationPending: true };
       }
       throw error;
     }
+  }
+
+  // ==========================================
+  // COKITOMI SECURITY ENGINE (CSE) & CHECKOUT DATA ACCESS
+  // ==========================================
+
+  async getActiveProductsByIds(ids) {
+    const validIds = [...new Set(ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (!validIds.length) return [];
+    const params = new URLSearchParams({
+      select: "id,supplier,supplier_product_id,slug,name,price,currency,image_url,stock_quantity,is_active",
+      id: `in.(${validIds.join(",")})`,
+      is_active: "eq.true",
+    });
+    return this.#db(`products?${params}`);
+  }
+
+  async getDiscountCode(code) {
+    const clean = String(code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9_-]{3,40}$/.test(clean)) return null;
+    const params = new URLSearchParams({
+      select: "*",
+      code: `eq.${clean}`,
+      limit: "1",
+    });
+    const rows = await this.#db(`discount_codes?${params}`);
+    return rows[0] || null;
+  }
+
+  async listDiscountCodes(limit = 50) {
+    const params = new URLSearchParams({
+      select: "id,code,description,discount_type,discount_value,min_subtotal,max_discount,max_uses,uses_count,starts_at,expires_at,is_active,created_at",
+      order: "created_at.desc",
+      limit: String(Math.min(100, Math.max(1, limit))),
+    });
+    return this.#db(`discount_codes?${params}`);
+  }
+
+  async createDiscountCode(payload) {
+    const rows = await this.#db("discount_codes", {
+      method: "POST",
+      body: payload,
+    });
+    return rows[0] || null;
+  }
+
+  async updateDiscountCode(id, patch) {
+    const numId = Number(id);
+    if (!Number.isSafeInteger(numId) || numId < 1) throw new TypeError("Invalid discount ID");
+    const params = new URLSearchParams({ id: `eq.${numId}` });
+    const rows = await this.#db(`discount_codes?${params}`, {
+      method: "PATCH",
+      body: { ...patch, updated_at: new Date().toISOString() },
+    });
+    return rows[0] || null;
+  }
+
+  async createCheckoutSessionWithReservations(payload) {
+    return this.#db("rpc/create_checkout_session_with_reservations", {
+      method: "POST",
+      body: payload,
+    });
+  }
+
+  async markCheckoutSessionPendingPayment(sessionId, patch) {
+    validateUuid(sessionId, "checkout session");
+    const params = new URLSearchParams({ id: `eq.${sessionId}` });
+    const rows = await this.#db(`checkout_sessions?${params}`, {
+      method: "PATCH",
+      body: {
+        ...patch,
+        status: "payment_pending",
+        updated_at: new Date().toISOString(),
+      },
+    });
+    return rows[0] || null;
+  }
+
+  async commitPaidOrderFromSession({ sessionId, paymentProvider, paymentReference, amountPaid, currency, orderNumber }) {
+    validateUuid(sessionId, "checkout session");
+    return this.#db("rpc/commit_paid_order_from_session", {
+      method: "POST",
+      body: {
+        p_session_id: sessionId,
+        p_payment_provider: paymentProvider,
+        p_payment_reference: paymentReference,
+        p_amount_paid: amountPaid,
+        p_currency: currency,
+        p_order_number: orderNumber,
+      },
+    });
+  }
+
+  async getPaymentEvent(eventId) {
+    const clean = String(eventId || "").trim();
+    if (!clean || clean.length > 160) return null;
+    const params = new URLSearchParams({
+      select: "id,event_id,order_id,status",
+      event_id: `eq.${clean}`,
+      limit: "1",
+    });
+    const rows = await this.#db(`payment_events?${params}`);
+    return rows[0] || null;
+  }
+
+  async recordPaymentEvent(record) {
+    const rows = await this.#db("payment_events", {
+      method: "POST",
+      body: record,
+    });
+    return rows[0] || null;
+  }
+
+  async insertSecurityAuditLog(entry) {
+    return this.#db("security_audit_logs", {
+      method: "POST",
+      body: entry,
+    });
+  }
+
+  async listSecurityAuditLogs(limit = 50) {
+    const params = new URLSearchParams({
+      select: "id,event_type,severity,actor_id,ip_hash,route,order_id,details,created_at",
+      order: "created_at.desc",
+      limit: String(Math.min(100, Math.max(1, limit))),
+    });
+    return this.#db(`security_audit_logs?${params}`);
+  }
+
+  async updateOrder(id, patch) {
+    validateUuid(id, "order");
+    const params = new URLSearchParams({ id: `eq.${id}` });
+    const rows = await this.#db(`orders?${params}`, {
+      method: "PATCH",
+      body: { ...patch, updated_at: new Date().toISOString() },
+    });
+    return rows[0] || null;
+  }
+
+  async listCustomerOrders(userId) {
+    validateUuid(userId, "customer");
+    const params = new URLSearchParams({
+      select: "id,order_number,email,status,currency,subtotal,discount_total,shipping_total,tax_total,total,shipping_name,tracking_number,tracking_url,created_at",
+      user_id: `eq.${userId}`,
+      order: "created_at.desc",
+      limit: "50",
+    });
+    const orders = await this.#db(`orders?${params}`);
+    if (!orders.length) return [];
+    const orderIds = orders.map((o) => o.id);
+    const itemParams = new URLSearchParams({
+      select: "order_id,product_id,product_name,quantity,unit_price,line_total",
+      order_id: `in.(${orderIds.join(",")})`,
+      order: "id.asc",
+    });
+    const items = await this.#db(`order_items?${itemParams}`);
+    const byOrder = new Map();
+    for (const item of items) {
+      if (!byOrder.has(item.order_id)) byOrder.set(item.order_id, []);
+      byOrder.get(item.order_id).push(item);
+    }
+    return orders.map((o) => ({ ...o, items: byOrder.get(o.id) || [] }));
   }
 
 }

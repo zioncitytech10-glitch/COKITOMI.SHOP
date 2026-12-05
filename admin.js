@@ -1,7 +1,8 @@
-import { logoutAndRedirect } from "./admin-session.js?v=20261205-ae1";
-import { createAdminApi } from "./admin-api.js?v=20261205-ae1";
-import { renderProductsView } from "./admin-products.js?v=20261205-ae1";
-import { renderSupplierView } from "./admin-supplier.js?v=20261205-ae1";
+import { logoutAndRedirect } from "./admin-session.js?v=20261205-cse1";
+import { createAdminApi } from "./admin-api.js?v=20261205-cse1";
+import { renderProductsView } from "./admin-products.js?v=20261205-cse1";
+import { renderSupplierView } from "./admin-supplier.js?v=20261205-cse1";
+import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
 
 (() => {
   "use strict";
@@ -752,6 +753,8 @@ import { renderSupplierView } from "./admin-supplier.js?v=20261205-ae1";
           ["Tax", formatMoney(order.tax_total, order.currency)],
           ["Total", formatMoney(order.total, order.currency)],
           ["Payment provider", order.payment_provider],
+          ["FraudMonitor status", `${displayValue(order.fraud_decision)} (score ${order.fraud_score ?? 0})`],
+          ["Supplier order ID", order.supplier_order_id],
           ["Created", formatDate(order.created_at)],
           ["Tracking number", order.tracking_number],
           ["Tracking URL", order.tracking_url],
@@ -782,6 +785,104 @@ import { renderSupplierView } from "./admin-supplier.js?v=20261205-ae1";
 
           panel.append(address);
         }
+
+        // OrderGuard & Fulfilment Management Form
+        const manageSection = createElement("section", "product-edit");
+        manageSection.append(createElement("h3", "", "OrderGuard Fulfilment & Tracking Controls"));
+        const manageForm = createElement("form", "admin-edit-form");
+
+        const statusField = createElement("label", "admin-field");
+        statusField.append(createElement("span", "", "Order Status"));
+        const nextStatusSelect = createElement("select");
+        for (const st of ["pending", "payment_processing", "paid", "submitted_to_supplier", "processing", "shipped", "delivered", "cancelled", "refunded", "fulfillment_error"]) {
+          const opt = createElement("option", "", st.replaceAll("_", " "));
+          opt.value = st;
+          if (st === order.status) opt.selected = true;
+          nextStatusSelect.append(opt);
+        }
+        statusField.append(nextStatusSelect);
+
+        const fraudField = createElement("label", "admin-field");
+        fraudField.append(createElement("span", "", "FraudMonitor Decision"));
+        const fraudSelect = createElement("select");
+        for (const fd of ["allow", "review", "block"]) {
+          const opt = createElement("option", "", fd);
+          opt.value = fd;
+          if (fd === (order.fraud_decision || "allow")) opt.selected = true;
+          fraudSelect.append(opt);
+        }
+        fraudField.append(fraudSelect);
+
+        const supOrderField = createElement("label", "admin-field");
+        supOrderField.append(createElement("span", "", "Supplier Order ID"));
+        const supOrderInput = createElement("input");
+        supOrderInput.value = order.supplier_order_id || "";
+        supOrderField.append(supOrderInput);
+
+        const trackNumField = createElement("label", "admin-field");
+        trackNumField.append(createElement("span", "", "Tracking Number"));
+        const trackNumInput = createElement("input");
+        trackNumInput.value = order.tracking_number || "";
+        trackNumField.append(trackNumInput);
+
+        const trackUrlField = createElement("label", "admin-field");
+        trackUrlField.append(createElement("span", "", "Tracking URL (HTTPS)"));
+        const trackUrlInput = createElement("input");
+        trackUrlInput.value = order.tracking_url || "";
+        trackUrlField.append(trackUrlInput);
+
+        const saveOrderBtn = createElement("button", "primary-button", "Save Order Updates");
+        saveOrderBtn.type = "submit";
+        const prepBtn = createElement("button", "quiet-button", "Prepare AliExpress Fulfilment");
+        prepBtn.type = "button";
+        const orderNotice = createElement("p", "admin-notice");
+        const fulfilPreview = createElement("pre", "detail-address");
+        fulfilPreview.hidden = true;
+
+        manageForm.append(statusField, fraudField, supOrderField, trackNumField, trackUrlField, saveOrderBtn, prepBtn, orderNotice);
+        manageSection.append(manageForm, fulfilPreview);
+        panel.append(manageSection);
+
+        manageForm.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          saveOrderBtn.disabled = true;
+          orderNotice.textContent = "Updating order via OrderGuard…";
+          try {
+            await adminApi(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
+              method: "PATCH",
+              body: JSON.stringify({
+                status: nextStatusSelect.value,
+                fraud_decision: fraudSelect.value,
+                supplier_order_id: supOrderInput.value.trim() || null,
+                tracking_number: trackNumInput.value.trim() || null,
+                tracking_url: trackUrlInput.value.trim() || null,
+              }),
+            });
+            await showOrderDetails(order.id);
+          } catch (err) {
+            orderNotice.textContent = err.message;
+            saveOrderBtn.disabled = false;
+          }
+        });
+
+        prepBtn.addEventListener("click", async () => {
+          prepBtn.disabled = true;
+          orderNotice.textContent = "Generating supplier fulfilment plan…";
+          try {
+            const plan = await adminApi(`/api/admin/orders/${encodeURIComponent(order.id)}/prepare-fulfilment`, {
+              method: "POST",
+            });
+            fulfilPreview.hidden = false;
+            fulfilPreview.textContent = JSON.stringify(plan, null, 2);
+            orderNotice.textContent = plan.readyForAliExpress
+              ? "AliExpress fulfilment payload verified."
+              : (plan.reason || "No AliExpress items found on this order.");
+          } catch (err) {
+            orderNotice.textContent = err.message;
+          } finally {
+            prepBtn.disabled = false;
+          }
+        });
 
         panel.prepend(
           createButton("← Back to orders", () => {
@@ -1110,6 +1211,7 @@ import { renderSupplierView } from "./admin-supplier.js?v=20261205-ae1";
       orders: "Orders",
       customers: "Customers",
       supplier: "Supplier research",
+      security: "Security & Discounts",
     };
 
     document.querySelectorAll("[data-view]").forEach((button) => {
@@ -1136,6 +1238,13 @@ import { renderSupplierView } from "./admin-supplier.js?v=20261205-ae1";
 
     if (view === "supplier") {
       return renderSupplierView(
+        overviewContent,
+        adminApi
+      );
+    }
+
+    if (view === "security") {
+      return renderSecurityView(
         overviewContent,
         adminApi
       );

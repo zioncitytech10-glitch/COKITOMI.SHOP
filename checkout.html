@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="Secure COKITOMI checkout with server-verified pricing and shipping.">
+  <title>Secure Checkout | COKITOMI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="checkout">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div id="siteHeader"></div>
+
+  <main id="main-content" class="page-main">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">Home</a><span> / </span>
+      <a href="cart.html">Shopping Bag</a><span> / </span>
+      <span>Secure Checkout</span>
+    </nav>
+
+    <header class="page-intro">
+      <p class="eyebrow">PRICEGUARD VERIFIED CHECKOUT</p>
+      <h1>Complete your <em>gift order.</em></h1>
+      <p>Every price, discount, and shipping fee is independently verified by the COKITOMI Security Engine.</p>
+    </header>
+
+    <div id="checkoutBanner" class="checkout-banner" hidden role="status" aria-live="polite"></div>
+
+    <section class="cart-page-layout checkout-layout" id="checkoutShell">
+      <form id="checkoutForm" class="checkout-form-panel">
+        <h2>1. Contact &amp; Shipping</h2>
+        <div class="checkout-grid">
+          <label class="checkout-field checkout-field-full">
+            <span>Email address (for order confirmation &amp; tracking)</span>
+            <input id="checkoutEmail" name="email" type="email" autocomplete="email" required>
+          </label>
+          <label class="checkout-field checkout-field-full">
+            <span>Recipient full name</span>
+            <input id="checkoutName" name="fullName" type="text" autocomplete="name" required>
+          </label>
+          <label class="checkout-field checkout-field-full">
+            <span>Street address</span>
+            <input id="checkoutLine1" name="line1" type="text" autocomplete="address-line1" required>
+          </label>
+          <label class="checkout-field checkout-field-full">
+            <span>Apartment, suite, or gift note ref (optional)</span>
+            <input id="checkoutLine2" name="line2" type="text" autocomplete="address-line2">
+          </label>
+          <label class="checkout-field">
+            <span>City</span>
+            <input id="checkoutCity" name="city" type="text" autocomplete="address-level2" required>
+          </label>
+          <label class="checkout-field">
+            <span>State / Province</span>
+            <input id="checkoutState" name="state" type="text" autocomplete="address-level1" required>
+          </label>
+          <label class="checkout-field">
+            <span>ZIP / Postal code</span>
+            <input id="checkoutPostal" name="postalCode" type="text" autocomplete="postal-code" required>
+          </label>
+          <label class="checkout-field">
+            <span>Country</span>
+            <select id="checkoutCountry" name="country">
+              <option value="US" selected>United States</option>
+              <option value="CA">Canada</option>
+              <option value="GB">United Kingdom</option>
+              <option value="AU">Australia</option>
+            </select>
+          </label>
+          <label class="checkout-field checkout-field-full">
+            <span>Mobile / Phone (for delivery carrier)</span>
+            <input id="checkoutPhone" name="phone" type="tel" autocomplete="tel" required>
+          </label>
+        </div>
+
+        <h2>2. Promo / Gift Code</h2>
+        <div class="discount-row">
+          <input id="discountInput" type="text" placeholder="Enter approved promo code" aria-label="Promo code">
+          <button id="applyDiscountBtn" class="button button-light" type="button">Apply Code</button>
+        </div>
+        <p id="discountStatus" class="checkout-note" role="status" aria-live="polite"></p>
+
+        <button id="submitCheckoutBtn" class="button button-dark checkout-submit" type="submit">
+          Reserve Stock &amp; Continue to Payment
+        </button>
+        <p id="checkoutFormMessage" class="checkout-note" role="status" aria-live="polite"></p>
+      </form>
+
+      <aside class="cart-page-summary checkout-summary-card" aria-label="Verified order summary">
+        <h2>Verified summary</h2>
+        <div id="checkoutItemsList" class="checkout-items-mini"></div>
+        <dl class="checkout-totals-list">
+          <div><dt>Subtotal</dt><dd id="quoteSubtotal">—</dd></div>
+          <div id="quoteDiscountRow" hidden><dt>Discount</dt><dd id="quoteDiscount">−$0.00</dd></div>
+          <div><dt>Shipping</dt><dd id="quoteShipping">—</dd></div>
+          <div><dt>Estimated Tax</dt><dd id="quoteTax">$0.00</dd></div>
+          <div class="checkout-total-final"><dt>Authoritative Total</dt><dd id="quoteTotal">—</dd></div>
+        </dl>
+        <small id="quoteBadge">Fetching authoritative PriceGuard quote…</small>
+      </aside>
+    </section>
+  </main>
+
+  <div id="siteFooter"></div>
+  <div id="sharedCart"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-client.js"></script>
+  <script src="products.js"></script>
+  <script src="script.js"></script>
+  <script src="checkout.js"></script>
+</body>
+</html>
