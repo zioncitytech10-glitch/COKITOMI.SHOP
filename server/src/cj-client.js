@@ -1,14 +1,11 @@
 const API_KEY_PATH = "/authentication/getAccessToken";
 const REFRESH_PATH = "/authentication/refreshAccessToken";
 const EXPIRY_SKEW_MS = 5 * 60 * 1000;
-const MAX_RATE_LIMIT_RETRIES = 0;
-const RATE_LIMIT_BACKOFF_BASE_MS = 60_000;
-const RATE_LIMIT_BACKOFF_MAX_MS = 5 * 60_000;
+const DEFAULT_MAX_RATE_LIMIT_RETRIES = 0;
+const DEFAULT_COOLDOWN_BASE_MS = 60_000;
+const DEFAULT_COOLDOWN_MAX_MS = 5 * 60_000;
+const DEFAULT_CIRCUIT_BREAKER_THRESHOLD = 2;
 const CONNECTIVITY_CACHE_MS = 60 * 1000;
-const expiryTime = (value) => {
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : Date.now() + 180 * 24 * 60 * 60 * 1000;
-};
 
 function parseRetryAfter(value, now) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -22,13 +19,31 @@ function parseRetryAfter(value, now) {
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export class CjClient {
-  constructor({ apiKey, baseUrl, minIntervalMs = 2000, fetchImpl = fetch, nowImpl = Date.now, sleepImpl = sleep }) {
+  constructor({
+    apiKey,
+    baseUrl,
+    minIntervalMs = 2000,
+    maxRateLimitRetries = DEFAULT_MAX_RATE_LIMIT_RETRIES,
+    circuitBreakerThreshold = DEFAULT_CIRCUIT_BREAKER_THRESHOLD,
+    cooldownBaseMs = DEFAULT_COOLDOWN_BASE_MS,
+    cooldownMaxMs = DEFAULT_COOLDOWN_MAX_MS,
+    fetchImpl = fetch,
+    nowImpl = Date.now,
+    sleepImpl = sleep,
+    randomImpl = Math.random,
+  }) {
     this.apiKey = apiKey;
     this.baseUrl = baseUrl;
     this.fetchImpl = fetchImpl;
-    this.minIntervalMs = Math.max(2000, Number(minIntervalMs) || 0);
+    this.minIntervalMs = Math.max(1000, Number(minIntervalMs) || 2000);
+    this.maxRateLimitRetries = Math.min(3, Math.max(0, Number(maxRateLimitRetries) || 0));
+    this.circuitBreakerThreshold = Math.min(10, Math.max(1, Number(circuitBreakerThreshold) || DEFAULT_CIRCUIT_BREAKER_THRESHOLD));
+    this.cooldownBaseMs = Math.max(1000, Number(cooldownBaseMs) || DEFAULT_COOLDOWN_BASE_MS);
+    this.cooldownMaxMs = Math.max(this.cooldownBaseMs, Number(cooldownMaxMs) || DEFAULT_COOLDOWN_MAX_MS);
     this.nowImpl = nowImpl;
     this.sleepImpl = sleepImpl;
+    this.randomImpl = randomImpl;
+
     this.token = null;
     this.refreshToken = null;
     this.expiresAt = 0;
@@ -38,6 +53,63 @@ export class CjClient {
     this.requestQueue = Promise.resolve();
     this.connectivityCache = null;
     this.connectivityPromise = null;
+
+    // Circuit breaker & telemetry state
+    this.circuitState = "closed"; // "closed" | "open" | "half_open"
+    this.circuitOpenedAt = null;
+    this.circuitOpenReason = null;
+    this.consecutiveRateLimits = 0;
+    this.lastTrace = null;
+    this.metrics = {
+      requestsSent: 0,
+      rateLimitedResponses: 0,
+      circuitBlockedRequests: 0,
+      retriedRequests: 0,
+      recoveredRequests: 0,
+    };
+  }
+
+  #expiryTime(value) {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : this.nowImpl() + 180 * 24 * 60 * 60 * 1000;
+  }
+
+  #computeBackoffMs(attemptIndex, retryAfterMs = 0) {
+    const exponential = Math.min(this.cooldownMaxMs, this.cooldownBaseMs * (2 ** attemptIndex));
+    const jitter = Math.floor(this.randomImpl() * Math.min(1000, Math.floor(exponential * 0.1)));
+    return Math.min(this.cooldownMaxMs, Math.max(exponential + jitter, retryAfterMs || 0));
+  }
+
+  getCircuitStatus() {
+    const now = this.nowImpl();
+    const retryAfterMs = this.cooldownUntil > now ? this.cooldownUntil - now : 0;
+    const effectiveState = this.circuitState === "open" && retryAfterMs === 0
+      ? "half_open"
+      : this.circuitState;
+    return {
+      state: effectiveState,
+      openReason: this.circuitOpenReason,
+      openedAt: this.circuitOpenedAt,
+      cooldownUntil: this.cooldownUntil || null,
+      retryAfterMs,
+      consecutiveRateLimits: this.consecutiveRateLimits,
+    };
+  }
+
+  getMetrics() {
+    return { ...this.metrics };
+  }
+
+  getLastTrace() {
+    return this.lastTrace ? { ...this.lastTrace } : null;
+  }
+
+  resetCircuitBreaker() {
+    this.circuitState = "closed";
+    this.circuitOpenedAt = null;
+    this.circuitOpenReason = null;
+    this.consecutiveRateLimits = 0;
+    this.cooldownUntil = 0;
   }
 
   #enqueue(operation) {
@@ -47,6 +119,7 @@ export class CjClient {
   }
 
   async #requestOnce(path, { method = "GET", body, accessToken } = {}) {
+    this.metrics.requestsSent++;
     let response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}${path}`, {
@@ -90,7 +163,15 @@ export class CjClient {
         ? requestId
         : null;
       err.rateLimited = response.status === 429 || err.cjCode === 1600200;
-      if (err.rateLimited) err.retryAfterMs = parseRetryAfter(response.headers?.get("Retry-After"), this.nowImpl());
+      if (err.rateLimited) {
+        err.retryAfterMs = parseRetryAfter(response.headers?.get("Retry-After"), this.nowImpl());
+        const rawMsg = typeof data?.message === "string" ? data.message : "";
+        err.rateLimitReason = /\bip\b/i.test(rawMsg) ? "ip_limit"
+          : /\b(day|daily|quota)\b/i.test(rawMsg) ? "daily_quota_limit"
+          : /\b(token|auth)\b/i.test(rawMsg) ? "auth_frequency_limit"
+          : /\b(qps|second|frequency|too many|too much)\b/i.test(rawMsg) ? "qps_frequency_limit"
+          : "unspecified_rate_limit";
+      }
       throw err;
     }
     return data;
@@ -103,22 +184,91 @@ export class CjClient {
       let retryIndex = 0;
       while (true) {
         const now = this.nowImpl();
+
+        // Circuit breaker check: fail fast while open and within cooldown.
+        if (this.circuitState === "open") {
+          if (now < this.cooldownUntil) {
+            this.metrics.circuitBlockedRequests++;
+            const err = new Error("CJ circuit breaker is open during rate-limit cooldown");
+            err.rateLimited = true;
+            err.circuitOpen = true;
+            err.cjCode = 1600200;
+            err.cjEndpoint = path.split("?")[0];
+            err.retryAfterMs = this.cooldownUntil - now;
+            err.circuitReason = this.circuitOpenReason;
+            throw err;
+          }
+          // Cooldown elapsed: transition to half-open for a single controlled recovery attempt.
+          this.circuitState = "half_open";
+        }
+
         const spacingWait = this.lastRequestAt === null ? 0 : Math.max(0, this.minIntervalMs - (now - this.lastRequestAt));
         const cooldownWait = Math.max(0, this.cooldownUntil - now);
         const wait = Math.max(spacingWait, cooldownWait);
         if (wait > 0) await this.sleepImpl(wait);
-        this.lastRequestAt = this.nowImpl();
+        const startedAt = this.nowImpl();
+        this.lastRequestAt = startedAt;
+        const endpointOnly = path.split("?")[0];
 
         try {
-          return await this.#requestOnce(path, options);
+          let response;
+          try {
+            response = await this.#requestOnce(path, options);
+          } finally {
+            // Stamp completion time so in-flight network latency (e.g. 1.8s on getAccessToken)
+            // never collapses the post-response gap before the next CJ request (e.g. /product/listV2).
+            this.lastRequestAt = this.nowImpl();
+          }
+          if (this.circuitState === "half_open" || this.consecutiveRateLimits > 0) {
+            this.metrics.recoveredRequests++;
+            this.resetCircuitBreaker();
+          }
+          this.lastTrace = {
+            timestamp: new Date(startedAt).toISOString(),
+            endpoint: endpointOnly,
+            httpStatus: 200,
+            cjCode: 200,
+            cjRequestId: null,
+            rateLimitReason: null,
+            retryCount: retryIndex,
+            circuitState: this.circuitState,
+            cooldownMs: 0,
+          };
+          return response;
         } catch (error) {
+          this.lastTrace = {
+            timestamp: new Date(startedAt).toISOString(),
+            endpoint: error.cjEndpoint || endpointOnly,
+            httpStatus: error.httpStatus || null,
+            cjCode: error.cjCode ?? null,
+            cjRequestId: error.cjRequestId || null,
+            rateLimitReason: error.rateLimitReason || null,
+            retryCount: retryIndex,
+            circuitState: this.circuitState,
+            cooldownMs: Math.max(0, this.cooldownUntil - this.nowImpl()),
+          };
           if (!error.rateLimited) throw error;
 
-          const backoff = Math.min(RATE_LIMIT_BACKOFF_MAX_MS, RATE_LIMIT_BACKOFF_BASE_MS * (2 ** retryIndex));
-          const delay = Math.max(backoff, error.retryAfterMs || 0);
+          this.metrics.rateLimitedResponses++;
+          this.consecutiveRateLimits++;
+          const backoffAttempt = Math.max(retryIndex, this.consecutiveRateLimits - 1);
+          const delay = this.#computeBackoffMs(backoffAttempt, error.retryAfterMs || 0);
           this.cooldownUntil = Math.max(this.cooldownUntil, this.nowImpl() + delay);
-          if (retryIndex >= MAX_RATE_LIMIT_RETRIES) throw error;
+
+          const wasHalfOpen = this.circuitState === "half_open";
+          if (wasHalfOpen || this.consecutiveRateLimits >= this.circuitBreakerThreshold) {
+            this.circuitState = "open";
+            this.circuitOpenedAt = this.nowImpl();
+            this.circuitOpenReason = error.cjCode === 1600200
+              ? `CJ code 1600200 on ${error.cjEndpoint || path.split("?")[0]}`
+              : `HTTP ${error.httpStatus || 429} rate limit on ${error.cjEndpoint || path.split("?")[0]}`;
+          }
+
+          if (wasHalfOpen || this.circuitState === "open" || retryIndex >= this.maxRateLimitRetries) {
+            throw error;
+          }
           retryIndex++;
+          this.metrics.retriedRequests++;
         }
       }
     });
@@ -158,7 +308,7 @@ export class CjClient {
     }
     this.token = data.accessToken;
     this.refreshToken = data.refreshToken;
-    this.expiresAt = expiryTime(data.accessTokenExpiryDate);
+    this.expiresAt = this.#expiryTime(data.accessTokenExpiryDate);
     return this.token;
   }
 
@@ -170,7 +320,7 @@ export class CjClient {
       if (!data.accessToken) throw new Error("CJ refresh response was incomplete");
       this.token = data.accessToken;
       this.refreshToken = data.refreshToken || this.refreshToken;
-      this.expiresAt = expiryTime(data.accessTokenExpiryDate);
+      this.expiresAt = this.#expiryTime(data.accessTokenExpiryDate);
       return this.token;
     } catch (error) {
       error.cjPhase = "authentication";
@@ -180,7 +330,7 @@ export class CjClient {
   }
 
   async getToken() {
-    if (this.token && Date.now() < this.expiresAt - EXPIRY_SKEW_MS) return this.token;
+    if (this.token && this.nowImpl() < this.expiresAt - EXPIRY_SKEW_MS) return this.token;
     if (!this.tokenPromise) {
       this.tokenPromise = (this.token ? this.#refresh() : this.#authenticate()).finally(() => { this.tokenPromise = null; });
     }
@@ -189,7 +339,22 @@ export class CjClient {
 
   async call(path, { method = "GET", query, body } = {}) {
     if (!path.startsWith("/") || path.includes("..")) throw new Error("Invalid CJ API path");
-    const qs = query ? `?${new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== null)).toString()}` : "";
+    let qs = "";
+    if (query) {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query)) {
+        if (value === undefined || value === null) continue;
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            if (item !== undefined && item !== null) params.append(key, String(item));
+          }
+        } else {
+          params.append(key, String(value));
+        }
+      }
+      const encoded = params.toString();
+      if (encoded) qs = `?${encoded}`;
+    }
     let token;
     try { token = await this.getToken(); }
     catch (error) { error.cjPhase ||= "authentication"; throw error; }

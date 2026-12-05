@@ -1,7 +1,19 @@
 const PLACEHOLDER = /^(replace_with|your-project-ref|https:\/\/your-|<|\$\{)/i;
 
+function cleanOptionalSecret(value) {
+  return typeof value === "string" && value.trim() && !PLACEHOLDER.test(value.trim())
+    ? value.trim()
+    : "";
+}
+
 export function loadConfig(env = process.env) {
-  const required = ["CJ_API_KEY", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "ADMIN_USER_IDS"];
+  const required = ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "ADMIN_USER_IDS"];
+  const cjConfigured = Boolean(cleanOptionalSecret(env.CJ_API_KEY));
+  const aeConfigured = Boolean(cleanOptionalSecret(env.ALIEXPRESS_APP_KEY) && cleanOptionalSecret(env.ALIEXPRESS_APP_SECRET));
+  // Require at least one supplier key (preserving historical CJ_API_KEY requirement when AliExpress is unset)
+  if (!cjConfigured && !aeConfigured) {
+    required.unshift("CJ_API_KEY");
+  }
   const missing = required.filter((key) => !env[key] || PLACEHOLDER.test(env[key]));
   if (missing.length) throw new Error(`Missing required server environment variables: ${missing.join(", ")}`);
 
@@ -13,6 +25,30 @@ export function loadConfig(env = process.env) {
   try { cjBaseUrl = new URL(env.CJ_API_BASE_URL || "https://developers.cjdropshipping.com/api2.0/v1"); }
   catch { throw new Error("CJ_API_BASE_URL must be a valid HTTPS URL"); }
   if (cjBaseUrl.protocol !== "https:") throw new Error("CJ_API_BASE_URL must use HTTPS");
+
+  let aliexpressApiBaseUrl;
+  try { aliexpressApiBaseUrl = new URL(env.ALIEXPRESS_API_BASE_URL || "https://api-sg.aliexpress.com"); }
+  catch { throw new Error("ALIEXPRESS_API_BASE_URL must be a valid HTTPS URL"); }
+  if (aliexpressApiBaseUrl.protocol !== "https:") throw new Error("ALIEXPRESS_API_BASE_URL must use HTTPS");
+
+  let aliexpressOauthAuthorizeUrl;
+  try { aliexpressOauthAuthorizeUrl = new URL(env.ALIEXPRESS_OAUTH_AUTHORIZE_URL || "https://api-sg.aliexpress.com/oauth/authorize"); }
+  catch { throw new Error("ALIEXPRESS_OAUTH_AUTHORIZE_URL must be a valid HTTPS URL"); }
+  if (aliexpressOauthAuthorizeUrl.protocol !== "https:") throw new Error("ALIEXPRESS_OAUTH_AUTHORIZE_URL must use HTTPS");
+
+  const rawRedirect = cleanOptionalSecret(env.ALIEXPRESS_REDIRECT_URI);
+  let aliexpressRedirectUri = "";
+  if (rawRedirect) {
+    let parsedRedirect;
+    try { parsedRedirect = new URL(rawRedirect); }
+    catch { throw new Error("ALIEXPRESS_REDIRECT_URI must be a valid URL"); }
+    const isLocalhost = parsedRedirect.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsedRedirect.hostname);
+    if (parsedRedirect.protocol !== "https:" && !isLocalhost) {
+      throw new Error("ALIEXPRESS_REDIRECT_URI must use HTTPS (or http://localhost for local development)");
+    }
+    aliexpressRedirectUri = parsedRedirect.toString();
+  }
+
   const adminUserIds = env.ADMIN_USER_IDS.split(",").map((id) => id.trim()).filter(Boolean);
   if (!adminUserIds.length) throw new Error("ADMIN_USER_IDS must contain at least one user UUID");
   const rawOrigins = (env.COKITOMI_ALLOWED_ORIGINS || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -27,14 +63,19 @@ export function loadConfig(env = process.env) {
   if (adminUserIds.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
     throw new Error("ADMIN_USER_IDS must contain comma-separated Supabase Auth user UUIDs");
   }
-  const diagnosticBearerToken = env.DIAGNOSTIC_BEARER_TOKEN && !PLACEHOLDER.test(env.DIAGNOSTIC_BEARER_TOKEN)
-    ? env.DIAGNOSTIC_BEARER_TOKEN
-    : "";
+  const diagnosticBearerToken = cleanOptionalSecret(env.DIAGNOSTIC_BEARER_TOKEN);
   if (diagnosticBearerToken && diagnosticBearerToken.length < 32) throw new Error("DIAGNOSTIC_BEARER_TOKEN must be at least 32 characters");
 
   return Object.freeze({
-    cjApiKey: env.CJ_API_KEY,
+    cjApiKey: cleanOptionalSecret(env.CJ_API_KEY),
     cjBaseUrl: cjBaseUrl.toString().replace(/\/$/, ""),
+    aliexpressAppKey: cleanOptionalSecret(env.ALIEXPRESS_APP_KEY),
+    aliexpressAppSecret: cleanOptionalSecret(env.ALIEXPRESS_APP_SECRET),
+    aliexpressRedirectUri,
+    aliexpressApiBaseUrl: aliexpressApiBaseUrl.toString().replace(/\/$/, ""),
+    aliexpressOauthAuthorizeUrl: aliexpressOauthAuthorizeUrl.toString(),
+    aliexpressRequestIntervalMs: Math.max(500, Number(env.ALIEXPRESS_REQUEST_INTERVAL_MS || 1200)),
+    aliexpressOrderingEnabled: String(env.ALIEXPRESS_ORDERING_ENABLED || "false").toLowerCase() === "true",
     supabaseUrl: supabaseUrl.toString().replace(/\/$/, ""),
     supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY,
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -42,13 +83,16 @@ export function loadConfig(env = process.env) {
     diagnosticBearerToken,
     allowedOrigins: new Set(allowedOrigins),
     port: Number(env.PORT || 10000),
-    // CJ limits are deliberately independent: a broad search result page must
-    // not turn into unbounded detail, stock, and freight requests.
     maxSearchResults: Math.min(100, Math.max(1, Number(env.CJ_MAX_SEARCH_RESULTS || 50))),
     maxUniqueCandidates: Math.min(100, Math.max(1, Number(env.CJ_MAX_UNIQUE_CANDIDATES || env.CJ_MAX_CANDIDATES || 40))),
     maxProductDetailRequests: Math.min(100, Math.max(1, Number(env.CJ_MAX_PRODUCT_DETAIL_REQUESTS || env.CJ_MAX_UNIQUE_CANDIDATES || env.CJ_MAX_CANDIDATES || 40))),
     maxVariantsPerProduct: Math.min(50, Math.max(1, Number(env.CJ_MAX_VARIANTS_PER_PRODUCT || 12))),
     requestIntervalMs: Math.max(2000, Number(env.CJ_REQUEST_INTERVAL_MS || 2000)),
+    maxRateLimitRetries: Math.min(3, Math.max(0, Number(env.CJ_MAX_RATE_LIMIT_RETRIES || 0))),
+    circuitBreakerThreshold: Math.min(10, Math.max(1, Number(env.CJ_CIRCUIT_BREAKER_THRESHOLD || 2))),
+    cooldownBaseMs: Math.min(3600000, Math.max(1000, Number(env.CJ_COOLDOWN_BASE_MS || 60000))),
+    cooldownMaxMs: Math.min(3600000, Math.max(1000, Number(env.CJ_COOLDOWN_MAX_MS || 300000))),
+    discoveryCacheTtlMs: Math.min(3600000, Math.max(0, Number(env.CJ_DISCOVERY_CACHE_TTL_MS ?? 300000))),
     targetMargin: Math.min(0.75, Math.max(0, Number(env.DISCOVERY_TARGET_MARGIN || 0.5))),
     paymentFeeRate: Math.min(0.2, Math.max(0, Number(env.ESTIMATED_PAYMENT_FEE_RATE || 0.03))),
   });

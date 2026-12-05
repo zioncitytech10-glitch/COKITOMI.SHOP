@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { loadConfig } from "./config.js";
 import { CjClient } from "./cj-client.js";
 import { ProductDiscovery } from "./discovery.js";
+import { AliExpressClient } from "./aliexpress-client.js";
+import { AliExpressDiscovery } from "./aliexpress-discovery.js";
 import { SupabaseService } from "./supabase.js";
 import { runConnectivityDiagnostic } from "./diagnostics.js";
 import {
@@ -27,9 +29,61 @@ const cj = new CjClient({
   apiKey: config.cjApiKey,
   baseUrl: config.cjBaseUrl,
   minIntervalMs: config.requestIntervalMs,
+  maxRateLimitRetries: config.maxRateLimitRetries,
+  circuitBreakerThreshold: config.circuitBreakerThreshold,
+  cooldownBaseMs: config.cooldownBaseMs,
+  cooldownMaxMs: config.cooldownMaxMs,
 });
 
 const discovery = new ProductDiscovery({ cj, config, supabase });
+
+const aliexpress = new AliExpressClient({
+  appKey: config.aliexpressAppKey,
+  appSecret: config.aliexpressAppSecret,
+  redirectUri: config.aliexpressRedirectUri,
+  apiBaseUrl: config.aliexpressApiBaseUrl,
+  oauthAuthorizeUrl: config.aliexpressOauthAuthorizeUrl,
+  encryptionMaterial: config.supabaseServiceRoleKey,
+  minIntervalMs: config.aliexpressRequestIntervalMs,
+  orderingEnabled: config.aliexpressOrderingEnabled,
+  tokenStore: supabase,
+});
+
+const aliexpressDiscovery = new AliExpressDiscovery({
+  aliexpress,
+  config,
+  supabase,
+});
+
+const oauthCallbackHits = new Map();
+function isOauthCallbackRateLimited(ip) {
+  const now = Date.now();
+  const windowMs = 60_000;
+  const key = String(ip || "unknown").slice(0, 80);
+  const recent = (oauthCallbackHits.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 15) {
+    oauthCallbackHits.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  oauthCallbackHits.set(key, recent);
+  if (oauthCallbackHits.size > 500) {
+    const firstKey = oauthCallbackHits.keys().next().value;
+    if (firstKey) oauthCallbackHits.delete(firstKey);
+  }
+  return false;
+}
+
+function sendHtml(res, status, title, message) {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]);
+  res.writeHead(status, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+  });
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;background:#f7f5f4;color:#282322;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}.card{max-width:460px;background:#fff;border:1px solid #e9e2df;border-radius:14px;padding:32px}h1{font:500 24px Georgia,serif;margin:0 0 12px}p{color:#776d69;font-size:14px;line-height:1.6;margin:0}</style></head><body><main class="card"><h1>${esc(title)}</h1><p>${esc(message)}</p></main></body></html>`);
+}
 
 const MAX_BODY = 16 * 1024;
 
@@ -137,6 +191,35 @@ const server = createServer(async (req, res) => {
     // Health check
     if (req.method === "GET" && url.pathname === "/healthz") {
       return send(res, 200, { ok: true });
+    }
+
+    // AliExpress OAuth 2.0 callback (protected by signed single-use state + rate limit)
+    if (req.method === "GET" && url.pathname === "/api/aliexpress/oauth/callback") {
+      const clientIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
+      if (isOauthCallbackRateLimited(clientIp)) {
+        return sendHtml(res, 429, "Too many requests", "Please wait a minute before retrying AliExpress authorization.");
+      }
+      if (!aliexpress.isConfigured()) {
+        return sendHtml(res, 503, "AliExpress not configured", "Server environment credentials for AliExpress have not been configured yet.");
+      }
+      const code = url.searchParams.get("code");
+      const state = url.searchParams.get("state");
+      if (!code || !state) {
+        return sendHtml(res, 400, "Authorization incomplete", "Missing authorization code or state parameter from AliExpress.");
+      }
+      const verifiedState = aliexpress.verifyAndConsumeOAuthState(state);
+      if (!verifiedState) {
+        return sendHtml(res, 400, "Invalid or expired state", "OAuth state validation failed or expired. Return to the COKITOMI Admin dashboard and start a fresh connection.");
+      }
+      try {
+        const tokenRecord = await aliexpress.exchangeCodeForToken(code, { adminId: verifiedState.adminId });
+        const modeNote = tokenRecord.persistence === "supabase_encrypted"
+          ? "Encrypted supplier session stored securely."
+          : "Connected in server memory (apply supplier_connections migration for restart persistence).";
+        return sendHtml(res, 200, "AliExpress connected", `Authorization succeeded. ${modeNote} You may close this tab and return to COKITOMI Admin.`);
+      } catch {
+        return sendHtml(res, 502, "Token exchange failed", "AliExpress rejected the authorization code or was unreachable. Start a new connection from COKITOMI Admin.");
+      }
     }
 
     // Administrator dashboard overview
@@ -249,6 +332,63 @@ const server = createServer(async (req, res) => {
         return customer
           ? send(res, 200, { customer })
           : send(res, 404, { error: "Customer not found" });
+      }
+
+      // AliExpress Open Service supplier endpoints
+      if (req.method === "GET" && url.pathname === "/api/admin/aliexpress/status") {
+        return send(res, 200, {
+          aliexpress: await aliexpress.getConnectionStatus(),
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/aliexpress/oauth/start") {
+        if (!aliexpress.isConfigured()) {
+          return send(res, 503, {
+            error: "AliExpress credentials (ALIEXPRESS_APP_KEY, ALIEXPRESS_APP_SECRET, ALIEXPRESS_REDIRECT_URI) are not configured on the server.",
+          });
+        }
+        return send(res, 200, aliexpress.createAuthorizationUrl({ adminId: admin.id }));
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/aliexpress/research") {
+        if (!aliexpress.isConfigured()) {
+          return send(res, 503, {
+            error: "AliExpress credentials are not configured on the server.",
+          });
+        }
+        const body = await readJson(req);
+        const category = body.category === undefined ? "teddy_bears" : body.category;
+        const keywords = body.keywords === undefined ? undefined : body.keywords;
+        if (!["teddy_bears", "rose_bouquets", "romantic_gifts"].includes(category)) {
+          return send(res, 400, { error: "Invalid research category" });
+        }
+        if (
+          keywords !== undefined &&
+          (!Array.isArray(keywords) || keywords.some((x) => typeof x !== "string" || x.length > 80))
+        ) {
+          return send(res, 400, { error: "keywords must be an array of short search terms" });
+        }
+        const result = await aliexpressDiscovery.research({ category, keywords });
+        return send(res, 200, result);
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/aliexpress/inventory/sync") {
+        if (!aliexpress.isConfigured()) {
+          return send(res, 503, { error: "AliExpress credentials are not configured on the server." });
+        }
+        const products = await supabase.listProducts();
+        const syncSummary = await aliexpressDiscovery.syncCatalogueInventory(products);
+        return send(res, 200, syncSummary);
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/aliexpress/orders/prepare") {
+        const body = await readJson(req);
+        const payload = aliexpress.buildPlaceOrderPayload(body);
+        return send(res, 200, {
+          prepared: true,
+          orderingEnabled: config.aliexpressOrderingEnabled,
+          payload,
+        });
       }
 
       // CJ supplier research

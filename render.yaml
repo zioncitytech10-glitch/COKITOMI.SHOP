@@ -7,6 +7,20 @@ services:
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
+      - key: ALIEXPRESS_APP_KEY
+        sync: false
+      - key: ALIEXPRESS_APP_SECRET
+        sync: false
+      - key: ALIEXPRESS_REDIRECT_URI
+        value: https://cokitomi-api.onrender.com/api/aliexpress/oauth/callback
+      - key: ALIEXPRESS_API_BASE_URL
+        value: https://api-sg.aliexpress.com
+      - key: ALIEXPRESS_OAUTH_AUTHORIZE_URL
+        value: https://api-sg.aliexpress.com/oauth/authorize
+      - key: ALIEXPRESS_REQUEST_INTERVAL_MS
+        value: "1200"
+      - key: ALIEXPRESS_ORDERING_ENABLED
+        value: "false"
       - key: CJ_API_KEY
         sync: false
       - key: SUPABASE_URL
@@ -33,6 +47,16 @@ services:
         value: "12"
       - key: CJ_REQUEST_INTERVAL_MS
         value: "2000"
+      - key: CJ_MAX_RATE_LIMIT_RETRIES
+        value: "0"
+      - key: CJ_CIRCUIT_BREAKER_THRESHOLD
+        value: "2"
+      - key: CJ_COOLDOWN_BASE_MS
+        value: "60000"
+      - key: CJ_COOLDOWN_MAX_MS
+        value: "300000"
+      - key: CJ_DISCOVERY_CACHE_TTL_MS
+        value: "300000"
       - key: DISCOVERY_TARGET_MARGIN
         value: "0.50"
       - key: ESTIMATED_PAYMENT_FEE_RATE

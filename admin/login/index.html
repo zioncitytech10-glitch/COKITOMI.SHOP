@@ -6,10 +6,10 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>COKITOMI Admin</title>
-  <link rel="stylesheet" href="../../admin.css">
+  <link rel="stylesheet" href="../../admin.css?v=20261205-ae1">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../../supabase-config.js"></script>
-  <script src="../../admin.js" type="module"></script>
+  <script src="../../admin.js?v=20261205-ae1" type="module"></script>
 </head>
 <body>
   <main class="auth-shell" id="authView">
@@ -36,9 +36,9 @@
       <nav class="nav-list">
         <button class="nav-item active" type="button" data-view="overview" aria-current="page">Overview</button>
         <button class="nav-item" type="button" data-view="products">Products</button>
-        <button class="nav-item" type="button" disabled>Orders <span>Later stage</span></button>
-        <button class="nav-item" type="button" disabled>Customers <span>Later stage</span></button>
-        <button class="nav-item" type="button" data-view="supplier">CJ Supplier research</button>
+        <button class="nav-item" type="button" data-view="orders">Orders</button>
+        <button class="nav-item" type="button" data-view="customers">Customers</button>
+        <button class="nav-item" type="button" data-view="supplier">Supplier research</button>
       </nav>
       <p class="sidebar-foot">Private admin area</p>
     </aside>

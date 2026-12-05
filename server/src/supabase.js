@@ -90,7 +90,7 @@ export class SupabaseService {
             "Content-Type": "application/json",
             Prefer: exactCount
               ? "count=exact"
-              : method === "POST" && path.startsWith("product_recommendations")
+              : method === "POST" && (path.startsWith("product_recommendations") || path.startsWith("supplier_connections"))
                 ? "resolution=merge-duplicates,return=representation"
                 : "return=representation",
             ...(exactCount ? { Range: range } : {}),
@@ -191,9 +191,26 @@ export class SupabaseService {
     }
 
     // Merge by CJ product ID; preserve prior review status and admin decision.
+    // Coerce explicit null estimate columns to 0 for compatibility with live NOT NULL
+    // columns while keeping supplier_price/shipping_cost null and *_verified flags false.
+    const NON_NULL_ESTIMATE_COLS = [
+      "suggested_retail_price",
+      "estimated_landed_cost",
+      "estimated_profit",
+      "estimated_margin",
+    ];
+    const sanitizedRows = rows.map(({ status, ...row }) => {
+      const copy = { ...row };
+      for (const col of NON_NULL_ESTIMATE_COLS) {
+        if (Object.hasOwn(copy, col) && copy[col] === null) {
+          copy[col] = 0;
+        }
+      }
+      return copy;
+    });
     await this.#db("product_recommendations?on_conflict=cj_product_id", {
       method: "POST",
-      body: rows.map(({ status, ...row }) => row),
+      body: sanitizedRows,
       query: "",
     });
 
@@ -606,6 +623,51 @@ export class SupabaseService {
         ? null
         : orderResult.count > orders.length,
     };
+  }
+
+  // ==========================================
+  // SUPPLIER CONNECTIONS (ENCRYPTED SERVER-ONLY OAUTH STORE)
+  // ==========================================
+
+  async getSupplierConnection(provider) {
+    if (typeof provider !== "string" || !/^[a-z0-9_-]{2,40}$/.test(provider)) {
+      throw new TypeError("Invalid supplier provider key");
+    }
+    const params = new URLSearchParams({
+      select: "provider,account_id,seller_id,user_nick,access_token_ciphertext,refresh_token_ciphertext,access_expires_at,refresh_expires_at,updated_at",
+      provider: `eq.${provider}`,
+      limit: "1",
+    });
+    try {
+      const rows = await this.#db(`supplier_connections?${params}`);
+      return rows[0] || null;
+    } catch (error) {
+      if (["PGRST205", "42P01"].includes(error?.providerCode)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async saveSupplierConnection(record) {
+    if (!record || typeof record.provider !== "string" || !/^[a-z0-9_-]{2,40}$/.test(record.provider)) {
+      throw new TypeError("Invalid supplier connection payload");
+    }
+    try {
+      const rows = await this.#db("supplier_connections?on_conflict=provider", {
+        method: "POST",
+        body: [{
+          ...record,
+          updated_at: new Date().toISOString(),
+        }],
+      });
+      return rows[0] || null;
+    } catch (error) {
+      if (["PGRST205", "42P01"].includes(error?.providerCode)) {
+        return { migrationPending: true };
+      }
+      throw error;
+    }
   }
 
 }

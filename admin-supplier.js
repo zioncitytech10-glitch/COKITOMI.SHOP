@@ -9,8 +9,69 @@ const money = (input) => input !== null && input !== undefined && input !== "" &
 const slugify = (text) => String(text).normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 125);
 
 export async function renderSupplierView(host, api) {
-  host.replaceChildren(make("h2", "section-title", "CJ Gift & Romance research"), make("p", "section-copy", "Research only teddy bears, rose bouquets and selected romantic gifts. Results stay private until you approve and explicitly publish them."));
+  host.replaceChildren(
+    make("h2", "section-title", "Supplier product research (AliExpress & CJ)"),
+    make("p", "section-copy", "Research teddy bears, rose bouquets and selected romantic gifts with a 50% target post-fee profit margin. Results stay private until you approve and explicitly publish them.")
+  );
+
+  // AliExpress OAuth & Inventory panel
+  const aePanel = make("section", "status-banner");
+  const aeStatusText = make("p", "", "Checking AliExpress Open Service connection…");
+  const aeActions = make("div", "admin-record-actions");
+  const connectBtn = make("button", "primary-button", "Connect AliExpress (OAuth)");
+  connectBtn.type = "button";
+  const refreshAeBtn = make("button", "quiet-button", "Refresh OAuth status");
+  refreshAeBtn.type = "button";
+  const syncInvBtn = make("button", "quiet-button", "Sync AliExpress inventory");
+  syncInvBtn.type = "button";
+  aeActions.append(connectBtn, refreshAeBtn, syncInvBtn);
+  aePanel.append(make("h2", "", "AliExpress Open Service"), aeStatusText, aeActions);
+  host.append(aePanel);
+
+  const loadAeStatus = async () => {
+    try {
+      const res = await api("/api/admin/aliexpress/status");
+      const ae = res?.aliexpress || {};
+      if (!ae.configured) {
+        aeStatusText.textContent = "Not configured on server yet (set ALIEXPRESS_APP_KEY, ALIEXPRESS_APP_SECRET, and ALIEXPRESS_REDIRECT_URI).";
+        connectBtn.disabled = true;
+        syncInvBtn.disabled = true;
+        return;
+      }
+      connectBtn.disabled = false;
+      syncInvBtn.disabled = !ae.connected;
+      aeStatusText.textContent = ae.connected
+        ? `Connected (${ae.persistence || "active"})${ae.sellerId ? ` · Seller/Account ${ae.sellerId}` : ""}${ae.accessExpiresAt ? ` · Token valid until ${new Date(ae.accessExpiresAt).toLocaleString()}` : ""}.`
+        : "Configured, awaiting OAuth authorization. Click Connect AliExpress (OAuth) to authorize.";
+    } catch (error) {
+      aeStatusText.textContent = `Status check unavailable: ${error.message}`;
+    }
+  };
+  connectBtn.addEventListener("click", async () => {
+    connectBtn.disabled = true;
+    try {
+      const res = await api("/api/admin/aliexpress/oauth/start", { method: "POST" });
+      if (res?.authorizationUrl) {
+        window.open(res.authorizationUrl, "_blank", "noopener,noreferrer");
+        aeStatusText.textContent = "Opened AliExpress authorization in a new tab. After approving, click Refresh OAuth status.";
+      }
+    } catch (error) {
+      aeStatusText.textContent = error.message;
+    } finally {
+      connectBtn.disabled = false;
+    }
+  });
+  refreshAeBtn.addEventListener("click", () => { void loadAeStatus(); });
+
   const toolbar = make("div", "supplier-toolbar");
+  const providerSelect = document.createElement("select");
+  providerSelect.setAttribute("aria-label", "Supplier source for research");
+  for (const [key, label] of [["aliexpress", "AliExpress Open Service"], ["cj", "CJ Dropshipping (Legacy)"]]) {
+    const opt = document.createElement("option");
+    opt.value = key;
+    opt.textContent = label;
+    providerSelect.append(opt);
+  }
   const category = document.createElement("select"); category.setAttribute("aria-label", "Product research category");
   for (const [key, label] of [["teddy_bears", "Teddy Bears"], ["rose_bouquets", "Roses & Flower Bouquets"], ["romantic_gifts", "Romantic Gifts & Gift Bundles"]]) {
     const option = document.createElement("option"); option.value = key; option.textContent = label; category.append(option);
@@ -18,14 +79,31 @@ export async function renderSupplierView(host, api) {
   const search = make("button", "primary-button", "Research Teddy Bears"); search.type = "button";
   const status = document.createElement("select"); status.setAttribute("aria-label", "Recommendation status");
   for (const [item, label] of [["pending","Pending recommendations"],["approved","Approved recommendations"],["rejected","Rejected recommendations"],["trash","Trash / Restore"]]) { const option = document.createElement("option"); option.value = item; option.textContent = label; status.append(option); }
+  const supplierFilter = document.createElement("select");
+  supplierFilter.setAttribute("aria-label", "Filter recommendations by supplier");
+  for (const [item, label] of [["all", "All suppliers"], ["AliExpress", "AliExpress only"], ["CJdropshipping", "CJ Dropshipping only"]]) {
+    const option = document.createElement("option"); option.value = item; option.textContent = label; supplierFilter.append(option);
+  }
   const recommendationCategory = document.createElement("select");
   recommendationCategory.setAttribute("aria-label", "Filter recommendations by product category");
   for (const [item, label] of [["all","All product categories"],["teddy_bears","Teddy Bears"],["rose_bouquets","Roses & Flower Bouquets"],["romantic_gifts","Romantic Gifts & Gift Bundles"]]) {
     const option = document.createElement("option"); option.value = item; option.textContent = label; recommendationCategory.append(option);
   }
-  toolbar.append(category, search, status, recommendationCategory); host.append(toolbar);
+  toolbar.append(providerSelect, category, search, status, supplierFilter, recommendationCategory); host.append(toolbar);
   category.addEventListener("change", () => { search.textContent = `Research ${category.options[category.selectedIndex].text}`; });
   const notice = make("p", "admin-notice"); notice.setAttribute("role", "status"); host.append(notice);
+  syncInvBtn.addEventListener("click", async () => {
+    syncInvBtn.disabled = true;
+    notice.textContent = "Syncing live SKU stock for linked AliExpress catalogue products…";
+    try {
+      const res = await api("/api/admin/aliexpress/inventory/sync", { method: "POST" });
+      notice.textContent = `Inventory sync checked ${res?.checked ?? 0} AliExpress catalogue product(s).`;
+    } catch (error) {
+      notice.textContent = error.message;
+    } finally {
+      syncInvBtn.disabled = false;
+    }
+  });
   const outcomeDetails = make("details", "variant-details"); outcomeDetails.hidden = true;
   outcomeDetails.append(make("summary", "", "Candidate evaluation details"));
   const outcomeList = make("ul", "record-meta"); outcomeDetails.append(outcomeList); host.append(outcomeDetails);
@@ -63,9 +141,12 @@ export async function renderSupplierView(host, api) {
       const result = await api(`/api/admin/recommendations?status=${encodeURIComponent(status.value)}&limit=100`);
       list.replaceChildren();
       const allRecommendations = result.recommendations || [];
-      const filteredRecommendations = recommendationCategory.value === "all"
+      const bySupplier = supplierFilter.value === "all"
         ? allRecommendations
-        : allRecommendations.filter((item) => item.research_signals?.product_category === recommendationCategory.value);
+        : allRecommendations.filter((item) => (item.supplier_data?.supplier || "CJdropshipping") === supplierFilter.value);
+      const filteredRecommendations = recommendationCategory.value === "all"
+        ? bySupplier
+        : bySupplier.filter((item) => item.research_signals?.product_category === recommendationCategory.value);
       clearRejected.hidden = status.value !== "rejected" || !allRecommendations.length;
       emptyTrash.hidden = status.value !== "trash" || !allRecommendations.length;
       if (!filteredRecommendations.length) {
@@ -79,14 +160,19 @@ export async function renderSupplierView(host, api) {
     } catch (error) { list.replaceChildren(make("p", "admin-notice", error.message)); }
   };
   status.addEventListener("change", refresh);
+  supplierFilter.addEventListener("change", refresh);
   recommendationCategory.addEventListener("change", refresh);
   search.addEventListener("click", async () => {
-    search.disabled = true; outcomeDetails.hidden = true; outcomeList.replaceChildren(); notice.textContent = "Searching CJ and gathering available product, variant, stock, review and US shipping data…";
+    const isAe = providerSelect.value === "aliexpress";
+    const providerLabel = isAe ? "AliExpress" : "CJ";
+    search.disabled = true; outcomeDetails.hidden = true; outcomeList.replaceChildren();
+    notice.textContent = `Searching ${providerLabel} and gathering available product, variant, stock, review and US shipping data…`;
     try {
-      const result = await api("/api/admin/cj/research", { method: "POST", body: JSON.stringify({ category: category.value, productFlags: [0, 1] }) });
+      const endpoint = isAe ? "/api/admin/aliexpress/research" : "/api/admin/cj/research";
+      const result = await api(endpoint, { method: "POST", body: JSON.stringify({ category: category.value, productFlags: [0, 1] }) });
       status.value = "pending"; const d = result.diagnostics || {};
       const failureSummary = Array.isArray(d.failures) && d.failures.length
-        ? " Diagnostics: " + d.failures.map((item) => `${item.phase}: ${item.classification}${item.providerCode ? ` (code ${item.providerCode})` : ""}${item.endpoint ? ` at ${item.endpoint}` : ""}${item.productId ? ` for product ${item.productId}` : ""}${item.requestId ? ` [CJ request ${item.requestId}]` : ""}${item.stage ? ` [stage ${item.stage}]` : ""}${item.errorType ? ` [${item.errorType}]` : ""}${item.referenceHint ? ` [${item.referenceHint}]` : ""}`).join("; ")
+        ? " Diagnostics: " + d.failures.map((item) => `${item.phase}: ${item.classification}${item.providerCode ? ` (code ${item.providerCode})` : ""}${item.rateLimitReason ? ` [${item.rateLimitReason}]` : ""}${item.endpoint ? ` at ${item.endpoint}` : ""}${item.productId ? ` for product ${item.productId}` : ""}${item.requestId ? ` [CJ request ${item.requestId}]` : ""}${item.stage ? ` [stage ${item.stage}]` : ""}${item.errorType ? ` [${item.errorType}]` : ""}${item.referenceHint ? ` [${item.referenceHint}]` : ""}`).join("; ")
         : "";
       const reconciliation = d.reconciliation?.reconciled === false ? " Candidate accounting requires review." : "";
       const created = Number.isSafeInteger(d.recommendationsCreated) ? d.recommendationsCreated : (result.saved ?? 0);
@@ -105,7 +191,17 @@ export async function renderSupplierView(host, api) {
             : refreshedByStatus.trash ? "trash"
               : status.value;
       status.value = preferredStatus;
-      notice.textContent = `Research complete for ${category.options[category.selectedIndex].text}. ${recordSummary} Searches: ${d.searchesSucceeded ?? 0}/${d.searchesAttempted ?? 0} successful; CJ products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}.${reconciliation}${failureSummary}`;
+      const circuitNote = d.circuitBreaker?.state === "open"
+        ? ` Circuit breaker OPEN (retry in ${Math.max(1, Math.ceil((d.circuitBreaker.retryAfterMs || 0) / 1000))}s${d.circuitBreaker.openReason ? `: ${d.circuitBreaker.openReason}` : ""}).`
+        : d.circuitBreaker?.state === "half_open"
+          ? " Circuit breaker HALF-OPEN (recovery check)."
+          : "";
+      const rateLimitWarning = d.rateLimitStoppedSearch || (d.rateLimitedRequests ?? 0) > 0
+        ? `${providerLabel} rate limit interrupted research for ${category.options[category.selectedIndex].text}.`
+        : `Research complete (${providerLabel}) for ${category.options[category.selectedIndex].text}.`;
+      const liveAttempted = d.searchesLiveAttempted ?? Math.max(0, (d.searchesAttempted ?? 0) - (d.searchesFromCache ?? 0));
+      const liveSucceeded = d.searchesLiveSucceeded ?? Math.max(0, (d.searchesSucceeded ?? 0) - (d.searchesFromCache ?? 0));
+      notice.textContent = `${rateLimitWarning} ${recordSummary} Live ${providerLabel} searches: ${liveSucceeded}/${liveAttempted} successful (cached: ${d.searchesFromCache ?? 0}, rate-limited: ${d.searchesRateLimited ?? 0}, skipped: ${d.searchesSkipped ?? 0}); products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateRequests ?? d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limited requests: ${d.rateLimitedRequests ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}; retries: ${d.retriedRequests ?? 0}; recoveries: ${d.recoveredRequests ?? 0}.${circuitNote}${reconciliation}${failureSummary}`;
       const outcomes = Array.isArray(d.candidateOutcomes) ? d.candidateOutcomes : [];
       for (const item of outcomes) {
         const label = `${String(item.outcome || "unknown").replaceAll("_", " ")}: ${item.title || item.productId || "CJ product"} — ${item.reason || "No reason returned"}`;
@@ -116,7 +212,7 @@ export async function renderSupplierView(host, api) {
     } catch (error) { notice.textContent = error.message; }
     finally { search.disabled = false; }
   });
-  await refresh();
+  await Promise.all([loadAeStatus(), refresh()]);
 }
 
 function renderRecommendation(rec, api, refresh) {
@@ -124,7 +220,9 @@ function renderRecommendation(rec, api, refresh) {
   const head = make("div", "admin-record-head");
   if (rec.image_url) { const image = make("img", "admin-record-image"); image.src = rec.image_url; image.alt = ""; image.loading = "lazy"; head.append(image); }
   const summary = make("div", "admin-record-summary");
-  summary.append(make("h3", "", rec.title), make("p", "", `CJ product ID ${value(rec.cj_product_id)} · Status: ${rec.status} · Commercial score ${value(rec.commercial_score)}/100`));
+  const supplierName = rec.supplier_data?.supplier || (String(rec.cj_product_id || "").startsWith("ae:") ? "AliExpress" : "CJdropshipping");
+  const displaySupplierId = rec.supplier_data?.supplier_product_id || String(rec.cj_product_id || "").replace(/^ae:/, "");
+  summary.append(make("h3", "", rec.title), make("p", "", `${supplierName} · Product ID ${value(displaySupplierId)} · Status: ${rec.status} · Commercial score ${value(rec.commercial_score)}/100`));
   head.append(summary); card.append(head);
   const stats = make("div", "record-metrics");
   for (const detail of [

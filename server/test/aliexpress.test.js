@@ -1,0 +1,404 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import {
+  AliExpressClient,
+  signAliExpressParams,
+  deriveEncryptionKey,
+  encryptSecret,
+  decryptSecret,
+} from "../src/aliexpress-client.js";
+import { AliExpressDiscovery } from "../src/aliexpress-discovery.js";
+import { SupabaseService } from "../src/supabase.js";
+import { loadConfig } from "../src/config.js";
+
+function fakeClock(start = 1_765_000_000_000) {
+  let now = start;
+  return {
+    now: () => now,
+    advance: (ms) => { now += ms; },
+    sleep: async (ms) => { now += ms; },
+  };
+}
+
+test("AliExpress HMAC-SHA256 signing matches GOP system-path and business-sync rules", () => {
+  const secret = "test_secret_key_123";
+  const sysParams = {
+    app_key: "500001",
+    code: "auth_code_xyz",
+    sign_method: "sha256",
+    timestamp: "1765000000000",
+  };
+  const expectedSys = createHmac("sha256", secret)
+    .update("/auth/token/createapp_key500001codeauth_code_xyzsign_methodsha256timestamp1765000000000")
+    .digest("hex")
+    .toUpperCase();
+  assert.equal(signAliExpressParams(sysParams, secret, "/auth/token/create"), expectedSys);
+
+  const bizParams = {
+    method: "aliexpress.ds.product.get",
+    app_key: "500001",
+    access_token: "tok_abc",
+    product_id: "100500999",
+    ship_to_country: "US",
+    sign_method: "sha256",
+    timestamp: "1765000000000",
+  };
+  const expectedBiz = createHmac("sha256", secret)
+    .update("access_tokentok_abcapp_key500001methodaliexpress.ds.product.getproduct_id100500999ship_to_countryUSsign_methodsha256timestamp1765000000000")
+    .digest("hex")
+    .toUpperCase();
+  assert.equal(signAliExpressParams(bizParams, secret, ""), expectedBiz);
+});
+
+test("AliExpress AES-256-GCM token encryption round-trips and rejects tampering", () => {
+  const key = deriveEncryptionKey("ae-secret", "sb-service-secret");
+  const cipher = encryptSecret("sensitive_access_token_value", key);
+  assert.ok(!cipher.includes("sensitive_access_token_value"));
+  assert.equal(decryptSecret(cipher, key), "sensitive_access_token_value");
+
+  const tampered = cipher.slice(0, -2) + (cipher.endsWith("A") ? "B" : "A");
+  assert.throws(() => decryptSecret(tampered, key));
+});
+
+test("AliExpress OAuth state enforces HMAC signature, TTL expiry, and single-use replay protection", () => {
+  const clock = fakeClock();
+  const client = new AliExpressClient({
+    appKey: "500001",
+    appSecret: "secret_abc",
+    redirectUri: "https://cokitomi-api.onrender.com/api/aliexpress/oauth/callback",
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+  });
+
+  const { authorizationUrl } = client.createAuthorizationUrl({ adminId: "11111111-1111-4111-8111-111111111111" });
+  const parsed = new URL(authorizationUrl);
+  assert.equal(parsed.searchParams.get("client_id"), "500001");
+  const state = parsed.searchParams.get("state");
+  assert.ok(state);
+
+  // Tampered state rejected
+  assert.equal(client.verifyAndConsumeOAuthState(`${state}tamper`), null);
+
+  // Valid first use succeeds
+  const verified = client.verifyAndConsumeOAuthState(state);
+  assert.deepEqual(verified, { adminId: "11111111-1111-4111-8111-111111111111" });
+
+  // Second use (replay) rejected
+  assert.equal(client.verifyAndConsumeOAuthState(state), null);
+
+  // Expired state rejected
+  const second = client.createAuthorizationUrl({ adminId: "11111111-1111-4111-8111-111111111111" });
+  const expiredState = new URL(second.authorizationUrl).searchParams.get("state");
+  clock.advance(11 * 60 * 1000);
+  assert.equal(client.verifyAndConsumeOAuthState(expiredState), null);
+});
+
+test("AliExpress token exchange encrypts to Supabase store, reloads on cold start, and coalesces refresh", async () => {
+  const clock = fakeClock();
+  let storedRow = null;
+  let refreshCalls = 0;
+
+  const supabase = new SupabaseService({
+    url: "https://example.supabase.co",
+    publishableKey: "pub_key",
+    serviceRoleKey: "sb_secret_test_key",
+    fetchImpl: async (url, options) => {
+      if (url.includes("supplier_connections") && (!options?.method || options.method === "GET")) {
+        return Response.json(storedRow ? [storedRow] : []);
+      }
+      if (url.includes("supplier_connections") && options?.method === "POST") {
+        const body = JSON.parse(options.body);
+        storedRow = body[0];
+        return Response.json([storedRow]);
+      }
+      throw new Error(`Unexpected DB URL ${url}`);
+    },
+  });
+
+  const aeFetch = async (url, options) => {
+    const params = new URLSearchParams(options.body);
+    if (url.endsWith("/rest/auth/token/create")) {
+      assert.equal(params.get("code"), "valid_oauth_code");
+      assert.ok(params.get("sign"));
+      return Response.json({
+        access_token: "initial_ae_access",
+        refresh_token: "initial_ae_refresh",
+        expires_in: 3600,
+        refresh_expires_in: 86400 * 30,
+        seller_id: "ae_seller_99",
+      });
+    }
+    if (url.endsWith("/rest/auth/token/refresh")) {
+      refreshCalls++;
+      assert.equal(params.get("refresh_token"), "initial_ae_refresh");
+      return Response.json({
+        access_token: "refreshed_ae_access",
+        refresh_token: "refreshed_ae_refresh",
+        expires_in: 7200,
+        refresh_expires_in: 86400 * 30,
+        seller_id: "ae_seller_99",
+      });
+    }
+    return Response.json({ aliexpress_ds_text_search_response: { data: { products: [] } } });
+  };
+
+  const client1 = new AliExpressClient({
+    appKey: "500001",
+    appSecret: "ae_super_secret",
+    redirectUri: "https://cokitomi-api.onrender.com/api/aliexpress/oauth/callback",
+    encryptionMaterial: "sb_secret_test_key",
+    tokenStore: supabase,
+    fetchImpl: aeFetch,
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+  });
+
+  const exchanged = await client1.exchangeCodeForToken("valid_oauth_code", { adminId: "admin-1" });
+  assert.equal(exchanged.persistence, "supabase_encrypted");
+  assert.ok(storedRow.access_token_ciphertext.startsWith("v1."));
+  assert.ok(!storedRow.access_token_ciphertext.includes("initial_ae_access"));
+
+  // Simulate Render cold-start restart with a brand new client instance
+  const client2 = new AliExpressClient({
+    appKey: "500001",
+    appSecret: "ae_super_secret",
+    redirectUri: "https://cokitomi-api.onrender.com/api/aliexpress/oauth/callback",
+    encryptionMaterial: "sb_secret_test_key",
+    tokenStore: supabase,
+    fetchImpl: aeFetch,
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+  });
+
+  const status = await client2.getConnectionStatus();
+  assert.equal(status.connected, true);
+  assert.equal(status.sellerId, "ae_seller_99");
+
+  // Advance clock past access token expiry -> concurrent calls coalesce into 1 refresh call
+  clock.advance(3700 * 1000);
+  const [tokA, tokB] = await Promise.all([client2.getAccessToken(), client2.getAccessToken()]);
+  assert.equal(tokA, "refreshed_ae_access");
+  assert.equal(tokB, "refreshed_ae_access");
+  assert.equal(refreshCalls, 1);
+});
+
+test("AliExpress discovery filters relevance, enforces 50% verified margin, keeps unverified costs null, and never auto-publishes", async () => {
+  const clock = fakeClock();
+  const savedBatches = [];
+
+  const aeMock = {
+    nowImpl: clock.now,
+    getMetrics: () => ({ retriedRequests: 0, recoveredRequests: 0 }),
+    getCircuitStatus: () => ({ state: "closed", retryAfterMs: 0 }),
+    async searchProducts({ keyword }) {
+      if (keyword === "teddy bear plush toy") {
+        return {
+          aliexpress_ds_text_search_response: {
+            data: {
+              products: [
+                { itemId: "100500111", title: "Giant Soft Teddy Bear Plush Toy Gift", evaluate_rate: "4.9", orders: 240 },
+                { itemId: "100500222", title: "Teddy Bear Fleece Winter Jacket Coat", evaluate_rate: "4.5", orders: 50 },
+                { itemId: "100500333", title: "Cute Stuffed Bear Toy Unverified Shipping", evaluate_rate: "4.7", orders: 30 },
+              ],
+            },
+          },
+        };
+      }
+      return { aliexpress_ds_text_search_response: { data: { products: [] } } };
+    },
+    async getProduct({ productId }) {
+      if (productId === "100500111") {
+        return {
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: {
+                subject: "Giant Soft Teddy Bear Plush Toy Gift",
+                detail: "<p>Adorable stuffed teddy bear plush toy for gifts.</p>",
+                avg_evaluation_rating: "4.9",
+                evaluation_count: 240,
+              },
+              ae_multimedia_info_dto: {
+                image_urls: "//ae01.alicdn.com/kf/Steddy1.jpg;http://ae01.alicdn.com/kf/Steddy2.jpg",
+              },
+              ae_item_sku_info_dtos: {
+                ae_item_sku_info_d_t_o: [
+                  {
+                    sku_id: "sku-brown-80cm",
+                    sku_attr: "14:193#Brown;5:100014064#80cm",
+                    offer_sale_price: "11.50",
+                    sku_available_stock: 45,
+                    ae_sku_property_dtos: [{ property_value_definition_name: "Brown 80cm", sku_image: "//ae01.alicdn.com/kf/Sbrown.jpg" }],
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      if (productId === "100500222") {
+        return {
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: "Teddy Bear Fleece Winter Jacket Coat", detail: "Warm winter jacket" },
+            },
+          },
+        };
+      }
+      return {
+        aliexpress_ds_product_get_response: {
+          result: {
+            ae_item_base_info_dto: { subject: "Cute Stuffed Bear Toy Unverified Shipping", detail: "Soft stuffed bear plush" },
+            ae_multimedia_info_dto: { image_urls: "https://ae01.alicdn.com/kf/Steddy3.jpg" },
+            ae_item_sku_info_dtos: [{ sku_id: "sku-small", offer_sale_price: "8.00", sku_available_stock: 12 }],
+          },
+        },
+      };
+    },
+    async queryFreight({ productId }) {
+      if (productId === "100500111") {
+        return {
+          aliexpress_ds_freight_query_response: {
+            result: {
+              delivery_options: [
+                { company: "AliExpress Standard Shipping", shipping_fee: "4.50", max_delivery_days: "10" },
+              ],
+            },
+          },
+        };
+      }
+      // 100500333 returns no freight options -> shipping unverified!
+      return { aliexpress_ds_freight_query_response: { result: { delivery_options: [] } } };
+    },
+  };
+
+  const discovery = new AliExpressDiscovery({
+    aliexpress: aeMock,
+    config: {
+      maxSearchResults: 20,
+      maxUniqueCandidates: 10,
+      maxProductDetailRequests: 10,
+      maxVariantsPerProduct: 8,
+      targetMargin: 0.5,
+      paymentFeeRate: 0.03,
+      discoveryCacheTtlMs: 60_000,
+    },
+    supabase: {
+      async saveRecommendations(rows) {
+        savedBatches.push(rows);
+        return { total: rows.length, created: rows.length, refreshed: 0, refreshedByStatus: {} };
+      },
+    },
+  });
+
+  const result = await discovery.research({ category: "teddy_bears" });
+  assert.equal(result.diagnostics.uniqueProducts, 3);
+  assert.equal(result.diagnostics.productsRejected, 1); // Jacket filtered out!
+  assert.equal(result.diagnostics.productsPassed, 2);
+  assert.equal(result.saved, 2);
+  assert.equal(result.diagnostics.reconciliation.reconciled, true);
+
+  const savedRows = savedBatches[0];
+  const verifiedBear = savedRows.find((r) => r.cj_product_id === "ae:100500111");
+  const unverifiedShippingBear = savedRows.find((r) => r.cj_product_id === "ae:100500333");
+
+  // Verified bear: landed cost = 11.50 + 4.50 = 16.00; 50% margin + 3% fee -> 16 / 0.47 = $34.04
+  assert.equal(verifiedBear.status, "pending");
+  assert.equal(verifiedBear.supplier_data.supplier, "AliExpress");
+  assert.equal(verifiedBear.supplier_data.supplier_product_id, "100500111");
+  assert.equal(verifiedBear.image_url, "https://ae01.alicdn.com/kf/Steddy1.jpg");
+  assert.equal(verifiedBear.estimated_landed_cost, 16);
+  assert.equal(verifiedBear.suggested_retail_price, 34.04);
+  assert.equal(verifiedBear.supplier_data.pricing_status, "estimated_from_verified_costs");
+
+  // Unverified shipping bear: unknown shipping is NEVER treated as zero -> economics stay null
+  assert.equal(unverifiedShippingBear.shipping_cost, null);
+  assert.equal(unverifiedShippingBear.suggested_retail_price, null);
+  assert.equal(unverifiedShippingBear.estimated_landed_cost, null);
+  assert.equal(unverifiedShippingBear.estimated_profit, null);
+  assert.equal(unverifiedShippingBear.supplier_data.pricing_status, "needs_review_missing_costs");
+});
+
+test("AliExpress inventory sync updates verified stock and order guard blocks live order placement by default", async () => {
+  const updates = [];
+  const client = new AliExpressClient({
+    appKey: "500001",
+    appSecret: "ae_secret",
+    redirectUri: "https://cokitomi-api.onrender.com/api/aliexpress/oauth/callback",
+    orderingEnabled: false,
+  });
+
+  // Order payload builds cleanly for validation, but live submission is blocked
+  const validOrder = {
+    outOrderId: "COK-ORD-2026-0001",
+    logisticsAddress: {
+      contact_person: "Jane Doe",
+      address: "123 Maple St",
+      city: "Austin",
+      province: "TX",
+      zip: "78701",
+      country: "US",
+      mobile_no: "5125550199",
+    },
+    items: [{ product_id: "100500111", product_count: 1, sku_attr: "14:193#Brown" }],
+  };
+  const built = client.buildPlaceOrderPayload(validOrder);
+  assert.equal(built.param_place_order_request4_open_api_dto.out_order_id, "COK-ORD-2026-0001");
+  await assert.rejects(client.createDropshipOrder(validOrder), { status: 403, code: "ORDERING_DISABLED" });
+
+  // Inventory sync test
+  const syncDiscovery = new AliExpressDiscovery({
+    aliexpress: {
+      async getProduct() {
+        return {
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_sku_info_dtos: [
+                { sku_id: "1", sku_available_stock: 18 },
+                { sku_id: "2", sku_available_stock: 7 },
+              ],
+            },
+          },
+        };
+      },
+    },
+    config: {},
+    supabase: {
+      async updateProduct(id, changes) {
+        updates.push({ id, changes });
+      },
+    },
+  });
+
+  const syncResult = await syncDiscovery.syncCatalogueInventory([
+    { id: 42, supplier: "AliExpress", supplier_product_id: "100500111", stock_quantity: 10 },
+    { id: 43, supplier: "CJdropshipping", supplier_product_id: "cj-999", stock_quantity: 5 },
+  ]);
+  assert.equal(syncResult.checked, 1);
+  assert.equal(syncResult.results[0].stockQuantity, 25);
+  assert.deepEqual(updates, [{ id: 42, changes: { stock_quantity: 25 } }]);
+});
+
+test("config validates AliExpress HTTPS URLs and allows AliExpress-only or dual-supplier startup", () => {
+  const cfg = loadConfig({
+    ALIEXPRESS_APP_KEY: "502999",
+    ALIEXPRESS_APP_SECRET: "secret_xyz",
+    ALIEXPRESS_REDIRECT_URI: "https://cokitomi-api.onrender.com/api/aliexpress/oauth/callback",
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+    SUPABASE_SERVICE_ROLE_KEY: "sb_secret_test",
+    ADMIN_USER_IDS: "11111111-1111-4111-8111-111111111111",
+  });
+  assert.equal(cfg.aliexpressAppKey, "502999");
+  assert.equal(cfg.aliexpressOrderingEnabled, false);
+
+  assert.throws(() => loadConfig({
+    ALIEXPRESS_APP_KEY: "502999",
+    ALIEXPRESS_APP_SECRET: "secret_xyz",
+    ALIEXPRESS_REDIRECT_URI: "http://evil.example.com/callback",
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+    SUPABASE_SERVICE_ROLE_KEY: "sb_secret_test",
+    ADMIN_USER_IDS: "11111111-1111-4111-8111-111111111111",
+  }), /HTTPS/);
+});

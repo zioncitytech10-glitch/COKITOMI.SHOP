@@ -153,11 +153,25 @@ function safeFailure(phase, error) {
   const referenceHint = error?.name === "ReferenceError" && typeof error?.message === "string"
     ? error.message.match(/^([A-Za-z_$][A-Za-z0-9_$]*) is not defined$/)?.[0] || null
     : null;
-  return { phase, classification, httpStatus, providerCode, endpoint, requestId, stage, errorType, referenceHint };
+  const rateLimitReason = typeof error?.rateLimitReason === "string" && /^[a-z_]{1,40}$/.test(error.rateLimitReason)
+    ? error.rateLimitReason
+    : null;
+  return { phase, classification, httpStatus, providerCode, endpoint, requestId, stage, errorType, referenceHint, rateLimitReason };
 }
 
 export class ProductDiscovery {
-  constructor({ cj, config, supabase }) { this.cj = cj; this.config = config; this.supabase = supabase; this.categoryCache = null; }
+  constructor({ cj, config, supabase }) {
+    this.cj = cj;
+    this.config = config;
+    this.supabase = supabase;
+    this.categoryCache = null;
+    this.searchCache = new Map();
+    this.activeJobs = new Map();
+  }
+
+  #now() {
+    return typeof this.cj?.nowImpl === "function" ? this.cj.nowImpl() : Date.now();
+  }
 
   async search({ keyword, productFlag, categoryId, countryCode = "US" } = {}) {
     const query = {
@@ -170,21 +184,66 @@ export class ProductDiscovery {
       size: this.config.maxSearchResults || 50,
       features: ["enable_category", "enable_description"],
     };
+    const cacheTtlMs = Number.isFinite(Number(this.config?.discoveryCacheTtlMs))
+      ? Number(this.config.discoveryCacheTtlMs)
+      : 300_000;
+    const cacheKey = JSON.stringify(query);
+    if (cacheTtlMs > 0) {
+      const cached = this.searchCache.get(cacheKey);
+      if (cached && this.#now() < cached.expiresAt) {
+        return { rows: cached.rows, fromCache: true };
+      }
+      if (cached) this.searchCache.delete(cacheKey);
+    }
+
     const response = await this.cj.call("/product/listV2", { query });
-    return unwrap(response);
+    const rows = unwrap(response);
+    if (cacheTtlMs > 0) {
+      this.searchCache.set(cacheKey, { rows, expiresAt: this.#now() + cacheTtlMs });
+    }
+    return { rows, fromCache: false };
   }
 
   async research({ category = "teddy_bears", season = "year_round", keywords, productFlags = [0, 1] } = {}) {
     if (!Object.hasOwn(CATEGORY_SEARCHES, category)) throw new TypeError("Unsupported product research category");
     if (!SEASONS.includes(season)) throw new TypeError("Unsupported seasonal collection");
     const selectedKeywords = Array.isArray(keywords) ? keywords : CATEGORY_SEARCHES[category];
+    const jobKey = JSON.stringify({ category, season, keywords: selectedKeywords, productFlags });
+    if (this.activeJobs.has(jobKey)) {
+      const shared = await this.activeJobs.get(jobKey);
+      return {
+        ...shared,
+        diagnostics: {
+          ...shared.diagnostics,
+          deduplicatedInFlightJob: true,
+          duplicateRequests: (shared.diagnostics.duplicateRequests || 0) + 1,
+        },
+      };
+    }
+
+    const jobPromise = this.#runResearch({ category, season, selectedKeywords, productFlags })
+      .finally(() => {
+        this.activeJobs.delete(jobKey);
+      });
+    this.activeJobs.set(jobKey, jobPromise);
+    return jobPromise;
+  }
+
+  async #runResearch({ category, season, selectedKeywords, productFlags }) {
+    const startMetrics = typeof this.cj?.getMetrics === "function" ? this.cj.getMetrics() : null;
     const isRelevant = category === "teddy_bears" ? isTeddyBearCandidate
       : category === "rose_bouquets" ? isRoseBouquetCandidate
       : isRomanticGiftCandidate;
     const diagnostics = {
+      backendVersion: "2026-12-04-cj-v2",
       searchesAttempted: 0,
+      searchesLiveAttempted: 0,
       searchesSucceeded: 0,
+      searchesLiveSucceeded: 0,
       searchesFailed: 0,
+      searchesRateLimited: 0,
+      searchesSkipped: 0,
+      searchesFromCache: 0,
       productsReturned: 0,
       uniqueProducts: 0,
       productsEvaluated: 0,
@@ -192,10 +251,14 @@ export class ProductDiscovery {
       productsRejected: 0,
       productsSkipped: 0,
       duplicateSearchResults: 0,
+      duplicateRequests: 0,
       missingProductIdentifiers: 0,
       productDetailRequests: 0,
       apiFailures: 0,
+      rateLimitedRequests: 0,
       rateLimitDeferrals: 0,
+      retriedRequests: 0,
+      recoveredRequests: 0,
       evaluationFailures: 0,
       recommendationsSaved: 0,
       recommendationsCreated: 0,
@@ -207,6 +270,8 @@ export class ProductDiscovery {
       productChecks: [],
       categoryDiscovery: { attempted: false, succeeded: false, matchedCategories: [], categorySearches: 0 },
       rateLimitStoppedSearch: false,
+      deduplicatedInFlightJob: false,
+      circuitBreaker: typeof this.cj?.getCircuitStatus === "function" ? this.cj.getCircuitStatus() : null,
       failures: [],
     };
     const recordFailure = (phase, error) => {
@@ -235,6 +300,11 @@ export class ProductDiscovery {
       reason,
       ...extra,
     });
+    const maxUniqueCandidates = this.config.maxUniqueCandidates || this.config.maxCandidates || 40;
+    const isRateLimitError = (error) => Boolean(
+      error?.rateLimited || error?.httpStatus === 429 || error?.cjCode === 1600200 || error?.circuitOpen
+    );
+
     if (category === "teddy_bears") {
       // Use the verified CJ category ID locally. Calling /product/getCategory
       // on cold starts caused CJ code 1600200 and blocked research before
@@ -249,38 +319,94 @@ export class ProductDiscovery {
           { categoryId: categoryInfo.id, label: "CJ category: " + categoryInfo.path },
           ...selectedKeywords.slice(0, 8).map((keyword) => ({ categoryId: categoryInfo.id, keyword, label: keyword + " in " + categoryInfo.path })),
         ];
-        for (const searchQuery of categoryQueries) {
+        for (let queryIndex = 0; queryIndex < categoryQueries.length; queryIndex++) {
+          const searchQuery = categoryQueries[queryIndex];
+          if (diagnostics.rateLimitStoppedSearch || this.cj?.getCircuitStatus?.().state === "open") {
+            const remaining = categoryQueries.length - queryIndex;
+            diagnostics.searchesSkipped += remaining;
+            diagnostics.rateLimitDeferrals += remaining;
+            diagnostics.rateLimitStoppedSearch = true;
+            break;
+          }
+          if (diagnostics.searchesSucceeded > 0 && products.size >= maxUniqueCandidates) {
+            diagnostics.searchesSkipped += categoryQueries.length - queryIndex;
+            break;
+          }
           diagnostics.searchesAttempted++;
           diagnostics.categoryDiscovery.categorySearches++;
           try {
-            const results = await this.search({ categoryId: searchQuery.categoryId, keyword: searchQuery.keyword, countryCode: null });
+            const { rows: results, fromCache } = await this.search({ categoryId: searchQuery.categoryId, keyword: searchQuery.keyword, countryCode: null });
             diagnostics.searchesSucceeded++;
+            if (fromCache) diagnostics.searchesFromCache++;
+            else {
+              diagnostics.searchesLiveAttempted++;
+              diagnostics.searchesLiveSucceeded++;
+            }
             diagnostics.productsReturned += results.length;
             for (const product of results) recordSearchResult(product, { _searchedKeyword: searchQuery.label, _categoryPath: categoryInfo.path });
           } catch (error) {
+            diagnostics.searchesLiveAttempted++;
             diagnostics.searchesFailed++;
             recordFailure("cj_category_search", error);
-            if (error?.rateLimited || error?.cjCode === 1600200) {
+            if (isRateLimitError(error)) {
+              diagnostics.searchesRateLimited++;
+              diagnostics.rateLimitedRequests++;
+              const remaining = categoryQueries.length - queryIndex - 1;
+              diagnostics.searchesSkipped += remaining;
+              diagnostics.rateLimitDeferrals += 1 + remaining;
               diagnostics.rateLimitStoppedSearch = true;
               break;
             }
+            diagnostics.apiFailures++;
           }
         }
         if (diagnostics.rateLimitStoppedSearch) break;
       }
     } else {
+      const searchPlans = [];
       for (const keyword of selectedKeywords.slice(0, 8)) {
         for (const flag of productFlags.slice(0, 2)) {
-          diagnostics.searchesAttempted++;
-          try {
-            const results = await this.search({ keyword, productFlag: flag });
-            diagnostics.searchesSucceeded++;
-            diagnostics.productsReturned += results.length;
-            for (const product of results) recordSearchResult(product, { _searchedKeyword: keyword, _productFlag: flag });
-          } catch (error) {
-            diagnostics.searchesFailed++;
-            recordFailure("cj_search", error);
+          searchPlans.push({ keyword, flag });
+        }
+      }
+      for (let planIndex = 0; planIndex < searchPlans.length; planIndex++) {
+        const { keyword, flag } = searchPlans[planIndex];
+        if (diagnostics.rateLimitStoppedSearch || this.cj?.getCircuitStatus?.().state === "open") {
+          const remaining = searchPlans.length - planIndex;
+          diagnostics.searchesSkipped += remaining;
+          diagnostics.rateLimitDeferrals += remaining;
+          diagnostics.rateLimitStoppedSearch = true;
+          break;
+        }
+        if (diagnostics.searchesSucceeded > 0 && products.size >= maxUniqueCandidates) {
+          diagnostics.searchesSkipped += searchPlans.length - planIndex;
+          break;
+        }
+        diagnostics.searchesAttempted++;
+        try {
+          const { rows: results, fromCache } = await this.search({ keyword, productFlag: flag });
+          diagnostics.searchesSucceeded++;
+          if (fromCache) diagnostics.searchesFromCache++;
+          else {
+            diagnostics.searchesLiveAttempted++;
+            diagnostics.searchesLiveSucceeded++;
           }
+          diagnostics.productsReturned += results.length;
+          for (const product of results) recordSearchResult(product, { _searchedKeyword: keyword, _productFlag: flag });
+        } catch (error) {
+          diagnostics.searchesLiveAttempted++;
+          diagnostics.searchesFailed++;
+          recordFailure("cj_search", error);
+          if (isRateLimitError(error)) {
+            diagnostics.searchesRateLimited++;
+            diagnostics.rateLimitedRequests++;
+            const remaining = searchPlans.length - planIndex - 1;
+            diagnostics.searchesSkipped += remaining;
+            diagnostics.rateLimitDeferrals += 1 + remaining;
+            diagnostics.rateLimitStoppedSearch = true;
+            break;
+          }
+          diagnostics.apiFailures++;
         }
       }
     }
@@ -300,7 +426,6 @@ export class ProductDiscovery {
         return relevance(b) - relevance(a);
       });
     diagnostics.uniqueProducts = candidates.length;
-    const maxUniqueCandidates = this.config.maxUniqueCandidates || this.config.maxCandidates || 40;
     const maxProductDetailRequests = this.config.maxProductDetailRequests || maxUniqueCandidates;
     const candidateSelection = candidates.slice(0, maxUniqueCandidates);
     const deferredByCandidateLimit = candidates.slice(maxUniqueCandidates);
@@ -348,6 +473,7 @@ export class ProductDiscovery {
         const isRateLimited = error?.rateLimited || error?.httpStatus === 429 || error?.cjCode === 1600200;
         recordFailure("product_evaluation", error);
         if (isRateLimited) {
+          diagnostics.rateLimitedRequests++;
           diagnostics.rateLimitDeferrals++;
           recordOutcome(outcomeFor(summary, "deferred_rate_limited", "Deferred because CJ rate limits were reached", { stage: error?.discoveryStage || null }));
           for (const remaining of candidatesToEvaluate.slice(index + 1)) {
@@ -396,6 +522,15 @@ export class ProductDiscovery {
         throw error;
       }
     }
+
+    diagnostics.duplicateRequests = diagnostics.duplicateSearchResults + diagnostics.searchesFromCache;
+    if (startMetrics && typeof this.cj?.getMetrics === "function") {
+      const endMetrics = this.cj.getMetrics();
+      diagnostics.retriedRequests = Math.max(0, endMetrics.retriedRequests - startMetrics.retriedRequests);
+      diagnostics.recoveredRequests = Math.max(0, endMetrics.recoveredRequests - startMetrics.recoveredRequests);
+    }
+    diagnostics.circuitBreaker = typeof this.cj?.getCircuitStatus === "function" ? this.cj.getCircuitStatus() : null;
+    diagnostics.lastCjTrace = typeof this.cj?.getLastTrace === "function" ? this.cj.getLastTrace() : null;
 
     return { searched: diagnostics.uniqueProducts, saved: diagnostics.recommendationsSaved, diagnostics };
   }
