@@ -227,3 +227,88 @@ test("OrderGuard enforces order FSM, blocks supplier submission on FraudMonitor 
   assert.equal(cleared.status, "submitted_to_supplier");
   assert.equal(cleared.fraud_decision, "allow");
 });
+
+test("CSE hardening: OrderGuard blocks FraudMonitor 'block' holds, PayGuard enforces quote_hash integrity, and AccessGuard scrubs secret values", async () => {
+  // 1. OrderGuard blocks 'block' decision across fulfilment states
+  const blockedOrderGuard = new OrderGuard({
+    supabase: {
+      async getOrder() {
+        return {
+          id: "11111111-2222-4333-8444-666666666666",
+          order_number: "COK-20261206-BLK001",
+          status: "paid",
+          fraud_decision: "block",
+          items: [],
+        };
+      },
+      async updateOrder() { throw new Error("Should not update blocked order"); },
+    },
+  });
+  for (const forbiddenStatus of ["submitted_to_supplier", "processing", "shipped"]) {
+    await assert.rejects(
+      blockedOrderGuard.updateOrderByAdmin("11111111-2222-4333-8444-666666666666", { status: forbiddenStatus }),
+      { status: 409 },
+    );
+  }
+
+  // 2. PayGuard rejects tampered quote_hash or blocked session before committing order
+  const webhookSecret = "whsec_integrity_test";
+  const nowSec = 1_765_000_500;
+  const tamperedEvent = JSON.stringify({
+    id: "evt_tamper_quote",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_tamper",
+        payment_status: "paid",
+        payment_intent: "pi_tamper",
+        amount_total: 3999,
+        currency: "usd",
+        metadata: {
+          cokitomi_session_id: "11111111-2222-4333-8444-777777777777",
+          quote_hash: "tampered_hash_000",
+        },
+      },
+    },
+  });
+  const sig = createHmac("sha256", webhookSecret).update(`${nowSec}.${tamperedEvent}`).digest("hex");
+  const pgIntegrity = new PayGuard({
+    stripeSecretKey: "sk_test_integrity",
+    stripeWebhookSecret: webhookSecret,
+    nowImpl: () => nowSec * 1000,
+    supabase: {
+      async getPaymentEvent() { return null; },
+      async getCheckoutSession() {
+        return {
+          id: "11111111-2222-4333-8444-777777777777",
+          quote_hash: "authoritative_hash_999",
+          total: 39.99,
+          currency: "USD",
+          status: "payment_pending",
+          fraud_decision: "allow",
+        };
+      },
+      async commitPaidOrderFromSession() { throw new Error("Must never commit mismatched quote_hash"); },
+    },
+  });
+  await assert.rejects(
+    pgIntegrity.handleStripeWebhook(tamperedEvent, `t=${nowSec},v1=${sig}`),
+    { status: 409 },
+  );
+
+  // 3. AccessGuard scrubs JWTs, Stripe keys, and ciphertexts even under benign field names
+  const auditEntries = [];
+  const ag = new AccessGuard({
+    supabase: { async insertSecurityAuditLog(e) { auditEntries.push(e); } },
+  });
+  await ag.logSecurityEvent({
+    eventType: "value_scrub_test",
+    details: {
+      safeNote: "normal_text",
+      leakedBearer: "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.sig",
+      leakedStripe: "sk_live_ABCDEF1234567890",
+      leakedCipher: "v1.abcdefghijkl.1234567890abcdef.payload",
+    },
+  });
+  assert.deepEqual(auditEntries[0].details, { safeNote: "normal_text" });
+});

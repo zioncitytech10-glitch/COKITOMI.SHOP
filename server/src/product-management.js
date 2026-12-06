@@ -5,6 +5,8 @@ export const STOREFRONT_COLLECTIONS = Object.freeze([
   { id: "giant-teddy-bears", name: "Giant Teddy Bears" },
   { id: "birthday-gifts", name: "Birthday Gifts" },
   { id: "anniversary-gifts", name: "Anniversary Gifts" },
+  { id: "christmas-gifts", name: "Christmas & Holiday Gifts" },
+  { id: "valentines-gifts", name: "Valentine's Day Gifts" },
   { id: "luxury-teddy-bears", name: "Luxury Teddy Bears" },
   { id: "personalized-gifts", name: "Personalized Gifts" },
 ]);

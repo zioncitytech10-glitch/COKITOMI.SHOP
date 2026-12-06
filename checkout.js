@@ -23,8 +23,12 @@
       const raw = JSON.parse(localStorage.getItem("cokitomi-cart") || "[]");
       if (!Array.isArray(raw)) return [];
       return raw
-        .filter((i) => i && Number.isSafeInteger(Number(i.id)) && Number(i.id) > 0 && Number.isInteger(i.qty) && i.qty > 0)
-        .map((i) => ({ productId: Number(i.id), quantity: i.qty }));
+        .filter((i) => i && Number.isSafeInteger(Number(i.dbId || i.id)) && Number(i.dbId || i.id) > 0 && Number.isInteger(i.qty) && i.qty > 0)
+        .map((i) => {
+          const rawId = Number(i.dbId || i.id);
+          const productId = rawId > 1_000_000_000 ? rawId - 1_000_000_000 : rawId;
+          return { productId, quantity: i.qty };
+        });
     } catch {
       return [];
     }

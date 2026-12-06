@@ -402,3 +402,150 @@ test("config validates AliExpress HTTPS URLs and allows AliExpress-only or dual-
     ADMIN_USER_IDS: "11111111-1111-4111-8111-111111111111",
   }), /HTTPS/);
 });
+
+test("AliExpress persistent OAuth state survives cold-start restarts and enforces single-use DB consumption", async () => {
+  const clock = fakeClock();
+  const dbStates = new Map();
+  const mockStore = {
+    async saveOAuthState(rec) {
+      dbStates.set(rec.nonce, { ...rec, consumed: false });
+      return rec;
+    },
+    async consumeOAuthState(nonce, provider) {
+      const row = dbStates.get(nonce);
+      if (!row || row.consumed || row.provider !== provider || clock.now() >= Date.parse(row.expiresAt)) {
+        return null;
+      }
+      row.consumed = true;
+      return { nonce: row.nonce, provider: row.provider, admin_id: row.adminId, expires_at: row.expiresAt };
+    },
+  };
+
+  const preRestartClient = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "secret_persist_test",
+    redirectUri: "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/aliexpress-callback.html",
+    encryptionMaterial: "salt_persist",
+    tokenStore: mockStore,
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+  });
+
+  const { authorizationUrl } = await preRestartClient.createAuthorizationUrlAsync({
+    adminId: "22222222-2222-4222-8222-222222222222",
+  });
+  const state = new URL(authorizationUrl).searchParams.get("state");
+  assert.equal(new URL(authorizationUrl).searchParams.get("redirect_uri"), "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/aliexpress-callback.html");
+
+  // Brand new process instance (simulating Render cold-start spin-up) validates & consumes DB state
+  const postRestartClient = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "secret_persist_test",
+    redirectUri: "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/aliexpress-callback.html",
+    encryptionMaterial: "salt_persist",
+    tokenStore: mockStore,
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+  });
+
+  const firstUse = await postRestartClient.verifyAndConsumeOAuthStateAsync(state);
+  assert.deepEqual(firstUse, { adminId: "22222222-2222-4222-8222-222222222222" });
+
+  // Replay on any instance is rejected
+  const replayUse = await postRestartClient.verifyAndConsumeOAuthStateAsync(state);
+  assert.equal(replayUse, null);
+});
+
+test("AliExpress discovery supports seasonal gift occasions and falls back to DS recommended feed on EXCEPTION_TEXT_SEARCH_FOR_DS", async () => {
+  const clock = fakeClock();
+  const searchedKeywords = [];
+  let feedCalls = 0;
+
+  const client = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "secret_feed_fallback",
+    redirectUri: "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/aliexpress-callback.html",
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+    tokenStore: {
+      async getSupplierConnection() { return null; },
+    },
+    fetchImpl: async (_url, options) => {
+      const params = new URLSearchParams(options.body);
+      const method = params.get("method");
+      if (method === "aliexpress.ds.text.search") {
+        searchedKeywords.push(params.get("keyWord"));
+        return Response.json({
+          aliexpress_ds_text_search_response: {
+            code: "EXCEPTION_TEXT_SEARCH_FOR_DS",
+            request_id: "req_err_1",
+          },
+        });
+      }
+      if (method === "aliexpress.ds.recommend.feed.get") {
+        feedCalls++;
+        return Response.json({
+          aliexpress_ds_recommend_feed_get_response: {
+            rsp_code: 200,
+            result: {
+              products: {
+                traffic_product_d_t_o: [
+                  { product_id: "100500777", subject: "Christmas Santa Teddy Bear Plush Toy Gift", evaluate_rate: "4.8" },
+                ],
+              },
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.product.get") {
+        return Response.json({
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: "Christmas Santa Teddy Bear Plush Toy Gift", detail: "Festive plush bear" },
+              ae_multimedia_info_dto: { image_urls: "https://ae01.alicdn.com/kf/Sxmas.jpg" },
+              ae_item_sku_info_dtos: [{ sku_id: "sku-xmas", offer_sale_price: "9.00", sku_available_stock: 30 }],
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.freight.query") {
+        return Response.json({
+          aliexpress_ds_freight_query_response: {
+            result: {
+              delivery_options: [{ company: "Standard", shipping_fee: "3.00", max_delivery_days: "9" }],
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+  // Seed active in-memory token for test
+  client.tokenState = {
+    accessToken: "valid_live_tok",
+    refreshToken: "valid_ref_tok",
+    accessExpiresAt: clock.now() + 3600_000,
+    refreshExpiresAt: clock.now() + 86400_000,
+  };
+
+  let savedRows = [];
+  const discovery = new AliExpressDiscovery({
+    aliexpress: client,
+    config: { maxUniqueCandidates: 1, maxProductDetailRequests: 1, targetMargin: 0.5, paymentFeeRate: 0.03 },
+    supabase: {
+      async saveRecommendations(rows) {
+        savedRows = rows;
+        return { total: rows.length, created: rows.length, refreshed: 0, refreshedByStatus: {} };
+      },
+    },
+  });
+
+  const res = await discovery.research({ category: "teddy_bears", season: "christmas_2026" });
+  assert.ok(searchedKeywords[0].includes("christmas"));
+  assert.ok(feedCalls >= 1);
+  assert.equal(res.saved, 1);
+  assert.equal(savedRows[0].supplier, "AliExpress");
+  assert.equal(savedRows[0].supplier_product_id, "100500777");
+  assert.equal(savedRows[0].research_signals.seasonal_collection, "christmas_2026");
+  assert.equal(savedRows[0].estimated_landed_cost, 12);
+});

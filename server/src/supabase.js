@@ -216,6 +216,16 @@ export class SupabaseService {
     ];
     const sanitizedRows = rows.map(({ status, ...row }) => {
       const copy = { ...row };
+      const cjKey = String(copy.cj_product_id || "").trim();
+      if (cjKey.startsWith("ae:") || copy.supplier_data?.supplier === "AliExpress") {
+        copy.supplier = "AliExpress";
+        copy.supplier_product_id = copy.supplier_product_id
+          || copy.supplier_data?.supplier_product_id
+          || cjKey.replace(/^ae:/, "");
+        if (copy.supplier_variant_id === undefined) {
+          copy.supplier_variant_id = copy.cj_variant_id ?? null;
+        }
+      }
       for (const col of NON_NULL_ESTIMATE_COLS) {
         if (Object.hasOwn(copy, col) && copy[col] === null) {
           copy[col] = 0;
@@ -241,7 +251,7 @@ export class SupabaseService {
     return this.#db("products?select=id&limit=1");
   }
 
-  async getAdminOverview() {
+  async getAdminOverview({ paymentConfigured = false } = {}) {
     const count = async (path) => {
       try {
         const result = await this.#db(path, { exactCount: true });
@@ -265,8 +275,34 @@ export class SupabaseService {
       count("products?select=id&is_active=eq.true&limit=1"),
       count("orders?select=id&limit=1"),
       count("customer_profiles?select=id&limit=1"),
-      count("product_recommendations?select=id&status=eq.pending&limit=1"),
+      count("product_recommendations?select=id&status=eq.pending&deleted_at=is.null&limit=1"),
     ]);
+
+    let revenue = {
+      status: "unavailable",
+      value: null,
+      reason: "Payment processing is not enabled; verified revenue data is unavailable.",
+    };
+
+    if (paymentConfigured) {
+      try {
+        const paidRows = await this.#db(
+          "orders?select=total&payment_reference=not.is.null&status=in.(paid,submitted_to_supplier,processing,shipped,delivered)&limit=1000"
+        );
+        const sum = paidRows.reduce((acc, row) => acc + (Number(row.total) || 0), 0);
+        revenue = {
+          status: "available",
+          value: Math.round((sum + Number.EPSILON) * 100) / 100,
+          currency: "USD",
+        };
+      } catch {
+        revenue = {
+          status: "unavailable",
+          value: null,
+          reason: "Verified payment totals could not be read from Supabase.",
+        };
+      }
+    }
 
     return {
       catalogue: {
@@ -282,11 +318,7 @@ export class SupabaseService {
       recommendations: {
         pending: pendingRecommendations,
       },
-      revenue: {
-        status: "unavailable",
-        value: null,
-        reason: "Payment processing is not enabled; verified revenue data is unavailable.",
-      },
+      revenue,
     };
   }
 
@@ -643,6 +675,61 @@ export class SupabaseService {
   // ==========================================
   // SUPPLIER CONNECTIONS (ENCRYPTED SERVER-ONLY OAUTH STORE)
   // ==========================================
+
+  async saveOAuthState({ nonce, provider = "aliexpress", adminId, expiresAt }) {
+    if (typeof nonce !== "string" || !/^[0-9a-f]{32}$/.test(nonce)) {
+      throw new TypeError("Invalid OAuth state nonce");
+    }
+    validateUuid(adminId, "admin");
+    try {
+      const rows = await this.#db("oauth_states", {
+        method: "POST",
+        body: {
+          nonce,
+          provider,
+          admin_id: adminId,
+          expires_at: expiresAt,
+        },
+      });
+      return rows[0] || null;
+    } catch (error) {
+      if (["PGRST205", "42P01"].includes(error?.providerCode)) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  async consumeOAuthState(nonce, provider = "aliexpress") {
+    if (typeof nonce !== "string" || !/^[0-9a-f]{32}$/.test(nonce)) {
+      return null;
+    }
+    try {
+      return await this.#db("rpc/consume_oauth_state", {
+        method: "POST",
+        body: {
+          p_nonce: nonce,
+          p_provider: provider,
+        },
+      });
+    } catch (error) {
+      if (["PGRST202", "PGRST205", "42883", "42P01"].includes(error?.providerCode)) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  async getCheckoutSession(sessionId) {
+    validateUuid(sessionId, "checkout session");
+    const params = new URLSearchParams({
+      select: "id,quote_hash,total,currency,status,fraud_decision,order_id",
+      id: `eq.${sessionId}`,
+      limit: "1",
+    });
+    const rows = await this.#db(`checkout_sessions?${params}`);
+    return rows[0] || null;
+  }
 
   async getSupplierConnection(provider) {
     if (typeof provider !== "string" || !/^[a-z0-9_-]{2,40}$/.test(provider)) {

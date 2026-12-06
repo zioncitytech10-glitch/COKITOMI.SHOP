@@ -7,11 +7,25 @@ const DISPOSABLE_EMAIL_DOMAINS = new Set([
   "trashmail.com",
 ]);
 
+const MAX_TRACKED_SUBJECTS = 5000;
+
 export class FraudMonitor {
   constructor({ nowImpl = Date.now } = {}) {
     this.nowImpl = nowImpl;
     this.ipCheckoutHistory = new Map();
     this.emailCheckoutHistory = new Map();
+  }
+
+  #recordAttempt(store, key, now, windowMs) {
+    const recent = (store.get(key) || []).filter((ts) => now - ts < windowMs);
+    recent.push(now);
+    store.delete(key);
+    store.set(key, recent);
+    if (store.size > MAX_TRACKED_SUBJECTS) {
+      const oldestKey = store.keys().next().value;
+      if (oldestKey !== undefined) store.delete(oldestKey);
+    }
+    return recent;
   }
 
   evaluateCheckout({
@@ -56,11 +70,9 @@ export class FraudMonitor {
       reasons.push("international_shipping_destination");
     }
 
-    // Velocity tracking per IP hash & email
+    // Velocity tracking per IP hash & email (bounded LRU map)
     if (ipHash) {
-      const ipAttempts = (this.ipCheckoutHistory.get(ipHash) || []).filter((ts) => now - ts < hourMs);
-      ipAttempts.push(now);
-      this.ipCheckoutHistory.set(ipHash, ipAttempts);
+      const ipAttempts = this.#recordAttempt(this.ipCheckoutHistory, ipHash, now, hourMs);
       if (ipAttempts.length > 12) {
         score += 50;
         reasons.push("excessive_ip_checkout_velocity");
@@ -72,9 +84,7 @@ export class FraudMonitor {
 
     if (email) {
       const emailKey = email.toLowerCase();
-      const emailAttempts = (this.emailCheckoutHistory.get(emailKey) || []).filter((ts) => now - ts < hourMs);
-      emailAttempts.push(now);
-      this.emailCheckoutHistory.set(emailKey, emailAttempts);
+      const emailAttempts = this.#recordAttempt(this.emailCheckoutHistory, emailKey, now, hourMs);
       if (emailAttempts.length > 8) {
         score += 40;
         reasons.push("excessive_email_checkout_velocity");

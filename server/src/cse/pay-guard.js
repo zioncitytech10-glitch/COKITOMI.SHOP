@@ -169,6 +169,19 @@ export class PayGuard {
       throw Object.assign(new Error("Missing COKITOMI checkout session reference"), { status: 400 });
     }
 
+    if (typeof this.supabase?.getCheckoutSession === "function") {
+      const storedSession = await this.supabase.getCheckoutSession(cokitomiSessionId);
+      if (!storedSession) {
+        throw Object.assign(new Error("Referenced checkout session does not exist"), { status: 400 });
+      }
+      if (storedSession.status === "cancelled" || storedSession.fraud_decision === "block") {
+        throw Object.assign(new Error("Checkout session was cancelled or blocked by FraudMonitor"), { status: 409 });
+      }
+      if (obj.metadata?.quote_hash && storedSession.quote_hash && obj.metadata.quote_hash !== storedSession.quote_hash) {
+        throw Object.assign(new Error("PriceGuard quote integrity hash mismatch"), { status: 409 });
+      }
+    }
+
     const amountPaid = Number(obj.amount_total) / 100;
     const currency = String(obj.currency || "usd").toUpperCase();
     const paymentReference = String(obj.payment_intent || obj.id);

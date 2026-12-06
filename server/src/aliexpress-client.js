@@ -177,10 +177,27 @@ export class AliExpressClient {
     return {
       authorizationUrl: url.toString(),
       expiresAt: new Date(expiresAt).toISOString(),
+      nonce,
     };
   }
 
-  verifyAndConsumeOAuthState(stateToken) {
+  async createAuthorizationUrlAsync({ adminId }) {
+    const created = this.createAuthorizationUrl({ adminId });
+    if (this.tokenStore?.saveOAuthState) {
+      await this.tokenStore.saveOAuthState({
+        nonce: created.nonce,
+        provider: "aliexpress",
+        adminId,
+        expiresAt: created.expiresAt,
+      }).catch(() => null);
+    }
+    return {
+      authorizationUrl: created.authorizationUrl,
+      expiresAt: created.expiresAt,
+    };
+  }
+
+  #verifyStateSignatureAndTtl(stateToken) {
     this.#assertConfigured();
     if (typeof stateToken !== "string" || stateToken.length > 300) return null;
     const parts = stateToken.split(".");
@@ -198,12 +215,44 @@ export class AliExpressClient {
 
     const expiresAt = Number(expiresRaw);
     const now = this.nowImpl();
-    const record = this.pendingStates.get(nonce);
-    this.pendingStates.delete(nonce); // Single-use consumption prevents replay
-    if (!record || now >= expiresAt || now >= record.expiresAt) {
+    if (now >= expiresAt) {
+      this.pendingStates.delete(nonce);
+      return null;
+    }
+    return { nonce, expiresAt, now };
+  }
+
+  verifyAndConsumeOAuthState(stateToken) {
+    const parsed = this.#verifyStateSignatureAndTtl(stateToken);
+    if (!parsed) return null;
+    const record = this.pendingStates.get(parsed.nonce);
+    this.pendingStates.delete(parsed.nonce); // Single-use consumption prevents replay
+    if (!record || parsed.now >= record.expiresAt) {
       return null;
     }
     return { adminId: record.adminId };
+  }
+
+  async verifyAndConsumeOAuthStateAsync(stateToken) {
+    const parsed = this.#verifyStateSignatureAndTtl(stateToken);
+    if (!parsed) return null;
+    const memRecord = this.pendingStates.get(parsed.nonce);
+    this.pendingStates.delete(parsed.nonce);
+
+    if (this.tokenStore?.consumeOAuthState) {
+      const dbConsumed = await this.tokenStore.consumeOAuthState(parsed.nonce, "aliexpress").catch(() => undefined);
+      if (dbConsumed && dbConsumed.admin_id) {
+        return { adminId: dbConsumed.admin_id };
+      }
+      if (dbConsumed === null) {
+        return null;
+      }
+    }
+
+    if (!memRecord || parsed.now >= memRecord.expiresAt) {
+      return null;
+    }
+    return { adminId: memRecord.adminId };
   }
 
   async #persistTokens(tokenData, adminId = null) {
@@ -425,7 +474,22 @@ export class AliExpressClient {
       throw error;
     }
 
-    const errPayload = data?.error_response || (data?.code && data?.code !== "0" && data?.code !== 0 && !data?.access_token && !data?.result && !data?.aliexpress_ds_product_get_response && !data?.aliexpress_ds_text_search_response && !data?.aliexpress_ds_freight_query_response ? data : null);
+    const nestedResp = data?.aliexpress_ds_text_search_response
+      || data?.aliexpress_ds_product_get_response
+      || data?.aliexpress_ds_freight_query_response
+      || data?.aliexpress_ds_recommend_feed_get_response
+      || null;
+    const nestedErr = nestedResp
+      && nestedResp.code !== undefined
+      && !["0", "00", "200", 0, 200].includes(nestedResp.code)
+      && !nestedResp.data
+      && !nestedResp.result
+      ? nestedResp
+      : null;
+
+    const errPayload = data?.error_response
+      || nestedErr
+      || (data?.code && data?.code !== "0" && data?.code !== 0 && !data?.access_token && !data?.result && !nestedResp ? data : null);
     if (!response.ok || errPayload) {
       const rawCode = String(errPayload?.sub_code || errPayload?.code || response.status || "UNKNOWN");
       const safeCode = /^[A-Za-z0-9._:-]{1,64}$/.test(rawCode) ? rawCode : "PROVIDER_ERROR";
@@ -606,6 +670,26 @@ export class AliExpressClient {
       pageIndex: pageNo,
       pageSize: Math.min(50, Math.max(1, Number(pageSize) || 20)),
       sortBy: sort,
+    });
+  }
+
+  async getRecommendedFeed({
+    feedName = "DS bestseller",
+    categoryId,
+    shipToCountry = "US",
+    targetCurrency = "USD",
+    targetLanguage = "EN",
+    pageNo = 1,
+    pageSize = 20,
+  } = {}) {
+    return this.callMethod("aliexpress.ds.recommend.feed.get", {
+      feed_name: feedName,
+      category_id: categoryId,
+      country: shipToCountry,
+      target_currency: targetCurrency,
+      target_language: targetLanguage,
+      page_no: pageNo,
+      page_size: Math.min(50, Math.max(1, Number(pageSize) || 20)),
     });
   }
 

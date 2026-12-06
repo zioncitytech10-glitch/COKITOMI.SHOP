@@ -27,6 +27,71 @@ const CATEGORY_SEARCHES = {
   ],
 };
 
+const SEASONAL_CATEGORY_SEARCHES = {
+  christmas_2026: {
+    teddy_bears: [
+      "christmas teddy bear plush toy",
+      "santa teddy bear stuffed toy",
+      "holiday plush bear gift",
+      "teddy bear plush toy",
+    ],
+    rose_bouquets: [
+      "christmas preserved rose bouquet",
+      "red eternal rose gift box",
+      "holiday soap rose flower bouquet",
+    ],
+    romantic_gifts: [
+      "christmas teddy bear rose gift box",
+      "holiday bear and rose gift set",
+      "heart teddy bear gift",
+    ],
+  },
+  new_year_2027: {
+    teddy_bears: [
+      "celebration teddy bear plush toy",
+      "new year stuffed bear gift",
+      "giant teddy bear plush",
+      "teddy bear plush toy",
+    ],
+    rose_bouquets: [
+      "preserved rose bouquet gift",
+      "eternal rose gift box",
+      "soap rose flower bouquet",
+    ],
+    romantic_gifts: [
+      "teddy bear rose gift box",
+      "romantic gift set bear rose",
+      "heart teddy bear gift",
+    ],
+  },
+  valentines_2027: {
+    teddy_bears: [
+      "valentine teddy bear plush toy",
+      "heart teddy bear stuffed toy",
+      "rose teddy bear plush",
+      "giant teddy bear plush",
+    ],
+    rose_bouquets: [
+      "valentine preserved rose bouquet",
+      "eternal rose gift box",
+      "soap rose flower bouquet",
+    ],
+    romantic_gifts: [
+      "valentine teddy bear rose gift box",
+      "romantic gift set bear rose",
+      "couple bracelet gift set",
+      "heart teddy bear gift",
+    ],
+  },
+};
+
+export const VALID_DISCOVERY_SEASONS = new Set([
+  "year_round",
+  "christmas_2026",
+  "new_year_2027",
+  "valentines_2027",
+]);
+
 const first = (...values) => values.find((x) => x !== undefined && x !== null && x !== "");
 
 function parseMoney(value) {
@@ -70,10 +135,12 @@ function splitImageList(raw) {
 function unwrapSearchProducts(response) {
   const root = response?.aliexpress_ds_text_search_response?.data
     || response?.aliexpress_ds_text_search_response?.result
+    || response?.aliexpress_ds_recommend_feed_get_response?.result
     || response?.data
     || response?.result
     || response;
   const candidates = root?.products?.selection_search_product
+    || root?.products?.traffic_product_d_t_o
     || root?.products?.product
     || root?.products
     || root?.aeop_ae_product_display_dto_list
@@ -188,15 +255,32 @@ export class AliExpressDiscovery {
       if (cached) this.searchCache.delete(cacheKey);
     }
 
-    const response = await this.aliexpress.searchProducts({
-      keyword,
-      categoryId,
-      shipToCountry: "US",
-      targetCurrency: "USD",
-      targetLanguage: "EN",
-      pageNo: 1,
-      pageSize: Math.min(50, this.config.maxSearchResults || 20),
-    });
+    let response;
+    try {
+      response = await this.aliexpress.searchProducts({
+        keyword,
+        categoryId,
+        shipToCountry: "US",
+        targetCurrency: "USD",
+        targetLanguage: "EN",
+        pageNo: 1,
+        pageSize: Math.min(50, this.config.maxSearchResults || 20),
+      });
+    } catch (error) {
+      if (error?.providerCode === "EXCEPTION_TEXT_SEARCH_FOR_DS" && typeof this.aliexpress.getRecommendedFeed === "function") {
+        response = await this.aliexpress.getRecommendedFeed({
+          feedName: "DS bestseller",
+          categoryId,
+          shipToCountry: "US",
+          targetCurrency: "USD",
+          targetLanguage: "EN",
+          pageNo: 1,
+          pageSize: Math.min(50, this.config.maxSearchResults || 20),
+        });
+      } else {
+        throw error;
+      }
+    }
     const rows = unwrapSearchProducts(response);
     if (cacheTtlMs > 0) {
       this.searchCache.set(cacheKey, { rows, expiresAt: this.#now() + cacheTtlMs });
@@ -208,10 +292,12 @@ export class AliExpressDiscovery {
     if (!Object.hasOwn(CATEGORY_SEARCHES, category)) {
       throw new TypeError("Unsupported product research category");
     }
+    const normalizedSeason = VALID_DISCOVERY_SEASONS.has(season) ? season : "year_round";
+    const seasonalDefaults = SEASONAL_CATEGORY_SEARCHES[normalizedSeason]?.[category];
     const selectedKeywords = Array.isArray(keywords) && keywords.length
       ? keywords.slice(0, 8)
-      : CATEGORY_SEARCHES[category];
-    const jobKey = JSON.stringify({ category, season, keywords: selectedKeywords });
+      : (seasonalDefaults || CATEGORY_SEARCHES[category]);
+    const jobKey = JSON.stringify({ category, season: normalizedSeason, keywords: selectedKeywords });
     if (this.activeJobs.has(jobKey)) {
       const shared = await this.activeJobs.get(jobKey);
       return {
@@ -224,7 +310,7 @@ export class AliExpressDiscovery {
       };
     }
 
-    const promise = this.#runResearch({ category, season, selectedKeywords })
+    const promise = this.#runResearch({ category, season: normalizedSeason, selectedKeywords })
       .finally(() => { this.activeJobs.delete(jobKey); });
     this.activeJobs.set(jobKey, promise);
     return promise;
@@ -559,6 +645,9 @@ export class AliExpressDiscovery {
     const canonicalKey = `ae:${pid}`;
 
     return {
+      supplier: "AliExpress",
+      supplier_product_id: pid,
+      supplier_variant_id: selected?.id || null,
       cj_product_id: canonicalKey,
       cj_variant_id: selected?.id || null,
       title: title.slice(0, 300),

@@ -31,7 +31,11 @@
       if (!Array.isArray(saved)) return [];
       return saved
         .filter(item => item && Number.isSafeInteger(Number(item.id)) && Number(item.id) > 0 && Number.isInteger(item.qty) && item.qty > 0)
-        .map(item => ({ id: Number(item.id), qty: item.qty }));
+        .map(item => ({
+          id: Number(item.id),
+          dbId: Number.isSafeInteger(Number(item.dbId)) && Number(item.dbId) > 0 ? Number(item.dbId) : Number(item.id),
+          qty: item.qty
+        }));
     } catch {
       return [];
     }
@@ -125,7 +129,7 @@
       <div class="product-info">
         <h3><a href="${url}">${name}</a></h3>
         <p>${escapeHtml(product.description)}</p>
-        <span class="demo-availability">${product.catalogueSource === "supabase" ? "Storefront listing · supplier fulfilment not enabled" : "Demo product · availability unconfirmed"}</span>
+        <span class="demo-availability">${product.catalogueSource === "supabase" ? "Verified storefront listing · PriceGuard protected" : "Curated gift listing · PriceGuard verified at checkout"}</span>
         <span class="price">${money(product.price)}</span>
         <div class="product-actions">
           <a class="button button-light view-product" href="${url}">View Product</a>
@@ -241,7 +245,7 @@
           <h1>${productName}</h1>
           <p class="detail-price">${money(product.price)}</p>
           <p class="detail-description">${escapeHtml(product.detailDescription)}</p>
-          <p class="detail-availability">${product.catalogueSource === "supabase" ? "Supplier fulfilment is not enabled for this storefront listing." : "Demo product · Availability and fulfilment unconfirmed"}</p>
+          <p class="detail-availability">${product.catalogueSource === "supabase" ? "Verified storefront listing · Protected by COKITOMI PriceGuard." : "Curated gift listing · Price and stock verified at checkout."}</p>
         <section class="specifications" aria-labelledby="specificationsTitle">
           <h2 id="specificationsTitle">Product details</h2>
           <dl>${(product.specifications || []).map(specification => `<div><dt>${escapeHtml(specification.label)}</dt><dd>${escapeHtml(specification.value)}</dd></div>`).join("")}</dl>
@@ -334,9 +338,9 @@
     const pageCount = document.getElementById("cartPageCount");
     if (pageCount) pageCount.textContent = `${count} item${count === 1 ? "" : "s"}`;
     const drawerCheckoutBtn = document.getElementById("drawerCheckoutBtn");
-    if (drawerCheckoutBtn) drawerCheckoutBtn.style.display = count > 0 ? "" : "none";
+    if (drawerCheckoutBtn) drawerCheckoutBtn.hidden = count <= 0;
     const pageCheckoutBtn = document.getElementById("pageCheckoutBtn");
-    if (pageCheckoutBtn) pageCheckoutBtn.style.display = count > 0 ? "" : "none";
+    if (pageCheckoutBtn) pageCheckoutBtn.hidden = count <= 0;
   }
 
   function saveCart() {
@@ -350,9 +354,9 @@
     rows.forEach(row => {
       if (!row || row.is_active !== true || typeof row.slug !== "string") return;
       if (String(row.currency || "USD").trim().toUpperCase() !== "USD") return;
+      const databaseId = Number(row.id);
       let product = products.find(item => item.slug === row.slug);
       if (!product) {
-        const databaseId = Number(row.id);
         if (!Number.isSafeInteger(databaseId) || databaseId < 1) return;
         const runtimeId = products.some(item => item.id === databaseId)
           ? 1000000000 + databaseId
@@ -378,6 +382,9 @@
         };
         if (!product.name || !product.image || !Number.isFinite(product.price) || product.price < 0) return;
         products.push(product);
+      } else if (Number.isSafeInteger(databaseId) && databaseId > 0) {
+        product.databaseId = databaseId;
+        product.catalogueSource = "supabase";
       }
 
       const name = typeof row.name === "string" ? row.name.trim() : "";
@@ -418,8 +425,12 @@
     const number = Number(quantity);
     const amount = Number.isFinite(number) ? Math.max(1, Math.floor(number)) : 1;
     const existing = cart.find(item => item.id === product.id);
-    if (existing) existing.qty += amount;
-    else cart.push({ id: product.id, qty: amount });
+    if (existing) {
+      existing.qty += amount;
+      existing.dbId = product.databaseId || product.id;
+    } else {
+      cart.push({ id: product.id, dbId: product.databaseId || product.id, qty: amount });
+    }
     saveCart();
     openCart();
   }

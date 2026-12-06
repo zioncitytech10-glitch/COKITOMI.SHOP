@@ -38,6 +38,18 @@ window.COKITOMI_COLLECTIONS = [
     image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=900&q=85"
   },
   {
+    id: "christmas-gifts",
+    name: "Christmas & Holiday Gifts",
+    description: "Festive teddy bears, cosy winter companions, and holiday gift sets.",
+    image: "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=900&q=85"
+  },
+  {
+    id: "valentines-gifts",
+    name: "Valentine's Day Gifts",
+    description: "Heartfelt teddy bears, preserved roses, and romantic keepsakes.",
+    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=900&q=85"
+  },
+  {
     id: "luxury-teddy-bears",
     name: "Luxury Teddy Bears",
     description: "A collection for elevated teddy gifts. Demo listings are coming soon.",

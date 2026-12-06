@@ -44,9 +44,12 @@ export class OrderGuard {
         );
       }
       const effectiveFraud = patch.fraud_decision ?? existing.fraud_decision;
-      if (changes.status === "submitted_to_supplier" && effectiveFraud === "review") {
+      if (
+        ["submitted_to_supplier", "processing", "shipped"].includes(changes.status) &&
+        (effectiveFraud === "review" || effectiveFraud === "block")
+      ) {
         throw Object.assign(
-          new Error("Order is held by FraudMonitor for review. Clear the fraud hold before submitting to supplier."),
+          new Error(`Order is held by FraudMonitor (${effectiveFraud}). Clear the fraud hold before advancing fulfilment.`),
           { status: 409 },
         );
       }
@@ -89,8 +92,8 @@ export class OrderGuard {
     if (!order || !Array.isArray(order.items)) {
       throw Object.assign(new Error("Order with line items is required"), { status: 400 });
     }
-    if (order.status === "pending" || order.status === "payment_processing") {
-      throw Object.assign(new Error("Unpaid orders cannot be prepared for supplier fulfilment"), { status: 409 });
+    if (["pending", "payment_processing", "cancelled", "refunded"].includes(order.status)) {
+      throw Object.assign(new Error(`Orders in "${order.status}" state cannot be prepared for supplier fulfilment`), { status: 409 });
     }
     if (order.fraud_decision === "review" || order.fraud_decision === "block") {
       throw Object.assign(new Error("Order has an active FraudMonitor hold"), { status: 409 });

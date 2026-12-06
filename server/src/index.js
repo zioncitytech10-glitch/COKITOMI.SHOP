@@ -358,6 +358,8 @@ const server = createServer(async (req, res) => {
 
     // PayGuard Stripe Webhook (raw body HMAC verification + idempotency ledger)
     if (req.method === "POST" && url.pathname === "/api/webhooks/stripe") {
+      const rl = accessGuard.checkRateLimit({ bucket: "stripe_webhook", subject: clientIp, maxRequests: 120, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many webhook requests" });
       const signature = req.headers["stripe-signature"];
       const raw = await readRawBody(req, 64 * 1024);
       const outcome = await payGuard.handleStripeWebhook(raw, signature);
@@ -385,9 +387,64 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { orders });
     }
 
+    // AliExpress OAuth 2.0 JSON exchange from zero-secret GitHub Pages callback relay
+    if (req.method === "POST" && url.pathname === "/api/aliexpress/oauth/exchange") {
+      const rl = accessGuard.checkRateLimit({ bucket: "ae_oauth_exchange", subject: clientIp, maxRequests: 12, windowMs: 60_000 });
+      if (!rl.allowed) {
+        return send(res, 429, { error: "Too many OAuth attempts. Please wait a minute before retrying." });
+      }
+      if (!aliexpress.isConfigured()) {
+        return send(res, 503, { error: "AliExpress credentials are not configured on the server." });
+      }
+      const body = await readJson(req);
+      const code = typeof body.code === "string" ? body.code.trim() : "";
+      const state = typeof body.state === "string" ? body.state.trim() : "";
+      if (!code || !state) {
+        return send(res, 400, { error: "Missing authorization code or state parameter." });
+      }
+      const verifiedState = await aliexpress.verifyAndConsumeOAuthStateAsync(state);
+      if (!verifiedState) {
+        void accessGuard.logSecurityEvent({
+          eventType: "aliexpress_oauth_invalid_state",
+          severity: "warn",
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { reason: "expired_or_replayed_state" },
+        });
+        return send(res, 400, { error: "OAuth state validation failed or expired. Start a fresh connection from COKITOMI Admin." });
+      }
+      try {
+        const tokenRecord = await aliexpress.exchangeCodeForToken(code, { adminId: verifiedState.adminId });
+        void accessGuard.logSecurityEvent({
+          eventType: "aliexpress_oauth_connected",
+          severity: "info",
+          actorId: verifiedState.adminId,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { persistence: tokenRecord.persistence, sellerId: tokenRecord.sellerId || null },
+        });
+        return send(res, 200, {
+          ok: true,
+          connected: true,
+          persistence: tokenRecord.persistence,
+          sellerId: tokenRecord.sellerId || null,
+          accessExpiresAt: tokenRecord.accessExpiresAt ? new Date(tokenRecord.accessExpiresAt).toISOString() : null,
+        });
+      } catch (err) {
+        void accessGuard.logSecurityEvent({
+          eventType: "aliexpress_oauth_exchange_failed",
+          severity: "warn",
+          actorId: verifiedState.adminId,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { providerCode: err?.providerCode || "exchange_error" },
+        });
+        return send(res, 502, { error: "AliExpress rejected the authorization code or was unreachable. Start a new connection from COKITOMI Admin." });
+      }
+    }
+
     // AliExpress OAuth 2.0 callback (protected by signed single-use state + rate limit)
     if (req.method === "GET" && url.pathname === "/api/aliexpress/oauth/callback") {
-      const clientIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
       if (isOauthCallbackRateLimited(clientIp)) {
         return sendHtml(res, 429, "Too many requests", "Please wait a minute before retrying AliExpress authorization.");
       }
@@ -399,12 +456,20 @@ const server = createServer(async (req, res) => {
       if (!code || !state) {
         return sendHtml(res, 400, "Authorization incomplete", "Missing authorization code or state parameter from AliExpress.");
       }
-      const verifiedState = aliexpress.verifyAndConsumeOAuthState(state);
+      const verifiedState = await aliexpress.verifyAndConsumeOAuthStateAsync(state);
       if (!verifiedState) {
         return sendHtml(res, 400, "Invalid or expired state", "OAuth state validation failed or expired. Return to the COKITOMI Admin dashboard and start a fresh connection.");
       }
       try {
         const tokenRecord = await aliexpress.exchangeCodeForToken(code, { adminId: verifiedState.adminId });
+        void accessGuard.logSecurityEvent({
+          eventType: "aliexpress_oauth_connected",
+          severity: "info",
+          actorId: verifiedState.adminId,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { persistence: tokenRecord.persistence, sellerId: tokenRecord.sellerId || null },
+        });
         const modeNote = tokenRecord.persistence === "supabase_encrypted"
           ? "Encrypted supplier session stored securely."
           : "Connected in server memory (apply supplier_connections migration for restart persistence).";
@@ -419,11 +484,23 @@ const server = createServer(async (req, res) => {
       req.method === "GET" &&
       url.pathname === "/api/admin/overview"
     ) {
+      const rl = accessGuard.checkRateLimit({ bucket: "admin_overview", subject: clientIp, maxRequests: 60, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many requests" });
       const result = await getAdminOverviewResponse({
         authorization: req.headers.authorization,
         adminUserIds: config.adminUserIds,
         supabase,
+        paymentConfigured: payGuard.isConfigured(),
       });
+      if (result.httpStatus === 401) {
+        void accessGuard.logSecurityEvent({
+          eventType: "admin_auth_denied",
+          severity: "warn",
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { reason: "unauthorized_overview_attempt" },
+        });
+      }
 
       return send(res, result.httpStatus, result.body);
     }
@@ -445,9 +522,20 @@ const server = createServer(async (req, res) => {
 
     // Protected administrator routes
     if (url.pathname.startsWith("/api/admin/")) {
+      const adminRl = accessGuard.checkRateLimit({ bucket: "admin_api", subject: clientIp, maxRequests: 120, windowMs: 60_000 });
+      if (!adminRl.allowed) {
+        return send(res, 429, { error: "Too many administrator requests. Please wait a moment." });
+      }
       const admin = await requireAdmin(req);
 
       if (!admin) {
+        void accessGuard.logSecurityEvent({
+          eventType: "admin_auth_denied",
+          severity: "warn",
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { method: req.method },
+        });
         return send(res, 401, {
           error: "Admin authentication required",
         });
@@ -631,7 +719,7 @@ const server = createServer(async (req, res) => {
             error: "AliExpress credentials (ALIEXPRESS_APP_KEY, ALIEXPRESS_APP_SECRET, ALIEXPRESS_REDIRECT_URI) are not configured on the server.",
           });
         }
-        return send(res, 200, aliexpress.createAuthorizationUrl({ adminId: admin.id }));
+        return send(res, 200, await aliexpress.createAuthorizationUrlAsync({ adminId: admin.id }));
       }
 
       if (req.method === "POST" && url.pathname === "/api/admin/aliexpress/research") {
@@ -642,9 +730,13 @@ const server = createServer(async (req, res) => {
         }
         const body = await readJson(req);
         const category = body.category === undefined ? "teddy_bears" : body.category;
+        const season = body.season === undefined ? "year_round" : body.season;
         const keywords = body.keywords === undefined ? undefined : body.keywords;
         if (!["teddy_bears", "rose_bouquets", "romantic_gifts"].includes(category)) {
           return send(res, 400, { error: "Invalid research category" });
+        }
+        if (!["year_round", "christmas_2026", "new_year_2027", "valentines_2027"].includes(season)) {
+          return send(res, 400, { error: "Invalid research occasion / season" });
         }
         if (
           keywords !== undefined &&
@@ -652,7 +744,7 @@ const server = createServer(async (req, res) => {
         ) {
           return send(res, 400, { error: "keywords must be an array of short search terms" });
         }
-        const result = await aliexpressDiscovery.research({ category, keywords });
+        const result = await aliexpressDiscovery.research({ category, season, keywords });
         return send(res, 200, result);
       }
 

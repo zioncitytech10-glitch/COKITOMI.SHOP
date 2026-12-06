@@ -1,8 +1,8 @@
-import { logoutAndRedirect } from "./admin-session.js?v=20261206-ui1";
-import { createAdminApi } from "./admin-api.js?v=20261206-ui1";
-import { renderProductsView } from "./admin-products.js?v=20261206-ui1";
-import { renderSupplierView } from "./admin-supplier.js?v=20261206-ui1";
-import { renderSecurityView } from "./admin-security.js?v=20261206-ui1";
+import { logoutAndRedirect } from "./admin-session.js?v=20261206-ui2";
+import { createAdminApi } from "./admin-api.js?v=20261206-ui2";
+import { renderProductsView } from "./admin-products.js?v=20261206-ui2";
+import { renderSupplierView } from "./admin-supplier.js?v=20261206-ui2";
+import { renderSecurityView } from "./admin-security.js?v=20261206-ui2";
 
 (() => {
   "use strict";
@@ -245,12 +245,19 @@ import { renderSecurityView } from "./admin-security.js?v=20261206-ui1";
       overview.recommendations?.pending?.status !== "available"
     );
 
+    const revenueAvailable =
+      overview.revenue?.status === "available" &&
+      Number.isFinite(Number(overview.revenue.value));
     addMetric(
       grid,
       "Revenue",
-      "Unavailable",
-      overview.revenue?.reason || "Verified payment data is unavailable.",
-      true
+      revenueAvailable
+        ? formatMoney(overview.revenue.value, overview.revenue.currency || "USD")
+        : "Unavailable",
+      revenueAvailable
+        ? "Verified paid orders recorded via PayGuard"
+        : (overview.revenue?.reason || "Verified payment data is unavailable."),
+      !revenueAvailable
     );
 
     const banner = createElement("section", "status-banner");

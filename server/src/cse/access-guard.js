@@ -81,11 +81,16 @@ export class AccessGuard {
 function sanitizeAuditDetails(details) {
   if (!details || typeof details !== "object" || Array.isArray(details)) return {};
   const redacted = {};
-  const forbidden = /secret|token|password|authorization|cookie|key|signature/i;
+  const forbiddenKey = /secret|token|password|authorization|cookie|key|signature|ciphertext/i;
+  const secretValuePattern = /\b(Bearer\s+[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|sb_secret_[A-Za-z0-9_-]+|sk_(?:live|test)_[A-Za-z0-9]+|whsec_[A-Za-z0-9]+|v1\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{16,})/i;
   for (const [k, v] of Object.entries(details).slice(0, 20)) {
-    if (forbidden.test(k)) continue;
-    if (typeof v === "string") redacted[k] = v.slice(0, 300);
-    else if (typeof v === "number" || typeof v === "boolean" || v === null) redacted[k] = v;
+    if (forbiddenKey.test(k)) continue;
+    if (typeof v === "string") {
+      if (secretValuePattern.test(v)) continue;
+      redacted[k] = v.slice(0, 300);
+    } else if (typeof v === "number" || typeof v === "boolean" || v === null) {
+      redacted[k] = v;
+    }
   }
   return redacted;
 }

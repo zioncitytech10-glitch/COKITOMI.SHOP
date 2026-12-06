@@ -76,6 +76,16 @@ export async function renderSupplierView(host, api) {
   for (const [key, label] of [["teddy_bears", "Teddy Bears"], ["rose_bouquets", "Roses & Flower Bouquets"], ["romantic_gifts", "Romantic Gifts & Gift Bundles"]]) {
     const option = document.createElement("option"); option.value = key; option.textContent = label; category.append(option);
   }
+  const occasionSelect = document.createElement("select");
+  occasionSelect.setAttribute("aria-label", "Seasonal gift occasion");
+  for (const [key, label] of [
+    ["year_round", "All Occasions (Year-Round)"],
+    ["christmas_2026", "Christmas & Holiday Gifts"],
+    ["new_year_2027", "New Year Celebration Gifts"],
+    ["valentines_2027", "Valentine's Day Gifts"],
+  ]) {
+    const option = document.createElement("option"); option.value = key; option.textContent = label; occasionSelect.append(option);
+  }
   const search = make("button", "primary-button", "Research Teddy Bears"); search.type = "button";
   const status = document.createElement("select"); status.setAttribute("aria-label", "Recommendation status");
   for (const [item, label] of [["pending","Pending recommendations"],["approved","Approved recommendations"],["rejected","Rejected recommendations"],["trash","Trash / Restore"]]) { const option = document.createElement("option"); option.value = item; option.textContent = label; status.append(option); }
@@ -89,7 +99,7 @@ export async function renderSupplierView(host, api) {
   for (const [item, label] of [["all","All product categories"],["teddy_bears","Teddy Bears"],["rose_bouquets","Roses & Flower Bouquets"],["romantic_gifts","Romantic Gifts & Gift Bundles"]]) {
     const option = document.createElement("option"); option.value = item; option.textContent = label; recommendationCategory.append(option);
   }
-  toolbar.append(providerSelect, category, search, status, supplierFilter, recommendationCategory); host.append(toolbar);
+  toolbar.append(providerSelect, category, occasionSelect, search, status, supplierFilter, recommendationCategory); host.append(toolbar);
   category.addEventListener("change", () => { search.textContent = `Research ${category.options[category.selectedIndex].text}`; });
   const notice = make("p", "admin-notice"); notice.setAttribute("role", "status"); host.append(notice);
   syncInvBtn.addEventListener("click", async () => {
@@ -169,7 +179,14 @@ export async function renderSupplierView(host, api) {
     notice.textContent = `Searching ${providerLabel} and gathering available product, variant, stock, review and US shipping data…`;
     try {
       const endpoint = isAe ? "/api/admin/aliexpress/research" : "/api/admin/cj/research";
-      const result = await api(endpoint, { method: "POST", body: JSON.stringify({ category: category.value, productFlags: [0, 1] }) });
+      const result = await api(endpoint, {
+        method: "POST",
+        body: JSON.stringify({
+          category: category.value,
+          season: occasionSelect.value,
+          productFlags: [0, 1],
+        }),
+      });
       status.value = "pending"; const d = result.diagnostics || {};
       const failureSummary = Array.isArray(d.failures) && d.failures.length
         ? " Diagnostics: " + d.failures.map((item) => `${item.phase}: ${item.classification}${item.providerCode ? ` (code ${item.providerCode})` : ""}${item.rateLimitReason ? ` [${item.rateLimitReason}]` : ""}${item.endpoint ? ` at ${item.endpoint}` : ""}${item.productId ? ` for product ${item.productId}` : ""}${item.requestId ? ` [CJ request ${item.requestId}]` : ""}${item.stage ? ` [stage ${item.stage}]` : ""}${item.errorType ? ` [${item.errorType}]` : ""}${item.referenceHint ? ` [${item.referenceHint}]` : ""}`).join("; ")
@@ -302,6 +319,7 @@ async function changeStatus(api, id, status) {
 function suggestedStorefrontCollections(rec) {
   const title = String(rec.title || "").toLowerCase();
   const category = rec.research_signals?.product_category;
+  const season = rec.research_signals?.seasonal_collection;
   const suggestions = [];
   if (/\b(rose|roses)\b/.test(title) && /\b(bouquet|bouquets|preserved|eternal|flower|flowers)\b/.test(title) && !/\b(teddy|bear)\b/.test(title)) {
     suggestions.push("rose-bouquets");
@@ -310,7 +328,9 @@ function suggestedStorefrontCollections(rec) {
   if (/\b(giant|jumbo|extra large|oversized)\b/.test(title)) suggestions.push("giant-teddy-bears");
   if (/\b(luxury|premium|deluxe)\b/.test(title)) suggestions.push("luxury-teddy-bears");
   if (/\b(birthday)\b/.test(title)) suggestions.push("birthday-gifts");
-  if (/\b(anniversary|couple|romantic|valentine)\b/.test(title)) suggestions.push("anniversary-gifts");
+  if (/\b(anniversary|couple|romantic)\b/.test(title)) suggestions.push("anniversary-gifts");
+  if (/\b(christmas|santa|xmas|holiday)\b/.test(title) || season === "christmas_2026") suggestions.push("christmas-gifts");
+  if (/\b(valentine|valentines|heart)\b/.test(title) || season === "valentines_2027") suggestions.push("valentines-gifts");
   if (/\b(personali[sz]ed|customi[sz]ed|custom name)\b/.test(title)) suggestions.push("personalized-gifts");
   if (category === "rose_bouquets" && !suggestions.length) suggestions.push("rose-bouquets");
   return [...new Set(suggestions)];
@@ -341,6 +361,8 @@ function makePublishForm(rec, api, refresh) {
     ["giant-teddy-bears", "Giant Teddy Bears"],
     ["birthday-gifts", "Birthday Gifts"],
     ["anniversary-gifts", "Anniversary Gifts"],
+    ["christmas-gifts", "Christmas & Holiday Gifts"],
+    ["valentines-gifts", "Valentine's Day Gifts"],
     ["luxury-teddy-bears", "Luxury Teddy Bears"],
     ["personalized-gifts", "Personalized Gifts"],
   ];

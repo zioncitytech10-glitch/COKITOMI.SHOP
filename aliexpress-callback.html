@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://cokitomi-api.onrender.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>AliExpress Authorization | COKITOMI Admin</title>
+  <link rel="stylesheet" href="admin.css?v=20261206-ui2">
+  <script src="aliexpress-callback.js?v=20261206-ui2" defer></script>
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-card" aria-labelledby="oauthTitle">
+      <a class="brand" href="admin.html">
+        COKITOMI<span>ADMIN</span>
+      </a>
+      <p class="eyebrow">SUPPLIER SECURITY RELAY</p>
+      <h1 id="oauthTitle">Connecting AliExpress</h1>
+      <p class="muted" id="oauthDescription">
+        Verifying single-use cryptographic state and completing secure server-side token exchange…
+      </p>
+      <p class="notice is-loading" id="oauthStatus" role="status" aria-live="polite">
+        Completing OAuth handshake with COKITOMI server…
+      </p>
+      <div class="auth-foot">
+        <span>Zero secrets or tokens touch the browser</span>
+        <a href="admin.html">Return to Admin →</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
