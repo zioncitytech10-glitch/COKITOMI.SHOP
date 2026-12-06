@@ -6,10 +6,10 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>COKITOMI Admin</title>
-  <link rel="stylesheet" href="../../admin.css?v=20261205-cse1">
+  <link rel="stylesheet" href="../../admin.css?v=20261206-ui1">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../../supabase-config.js"></script>
-  <script src="../../admin.js?v=20261205-cse1" type="module"></script>
+  <script src="../../admin.js?v=20261206-ui1" type="module"></script>
 </head>
 <body>
   <main class="auth-shell" id="authView">
@@ -20,12 +20,19 @@
       <p class="muted">Use your Supabase account. Administrator access is checked by the COKITOMI server.</p>
       <form id="loginForm">
         <label for="email">Email address</label>
-        <input id="email" name="email" type="email" autocomplete="username" required>
+        <input id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required>
         <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <div class="password-field">
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+          <button class="password-toggle" type="button" id="togglePassword" aria-controls="password" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
         <button class="primary-button" type="submit" id="loginButton">Sign in securely</button>
       </form>
       <p class="notice" id="authMessage" role="status" aria-live="polite"></p>
+      <div class="auth-foot">
+        <span>Protected by COKITOMI Security Engine</span>
+        <a href="../../index.html">← Storefront</a>
+      </div>
     </section>
   </main>
 

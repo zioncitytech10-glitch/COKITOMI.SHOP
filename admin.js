@@ -1,8 +1,8 @@
-import { logoutAndRedirect } from "./admin-session.js?v=20261205-cse1";
-import { createAdminApi } from "./admin-api.js?v=20261205-cse1";
-import { renderProductsView } from "./admin-products.js?v=20261205-cse1";
-import { renderSupplierView } from "./admin-supplier.js?v=20261205-cse1";
-import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
+import { logoutAndRedirect } from "./admin-session.js?v=20261206-ui1";
+import { createAdminApi } from "./admin-api.js?v=20261206-ui1";
+import { renderProductsView } from "./admin-products.js?v=20261206-ui1";
+import { renderSupplierView } from "./admin-supplier.js?v=20261206-ui1";
+import { renderSecurityView } from "./admin-security.js?v=20261206-ui1";
 
 (() => {
   "use strict";
@@ -13,6 +13,8 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
   const dashboardView = document.getElementById("dashboardView");
   const loginForm = document.getElementById("loginForm");
   const loginButton = document.getElementById("loginButton");
+  const passwordInput = document.getElementById("password");
+  const togglePasswordButton = document.getElementById("togglePassword");
   const authMessage = document.getElementById("authMessage");
   const overviewContent = document.getElementById("overviewContent");
 
@@ -25,8 +27,37 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
 
   const PAGE_SIZE = 25;
 
-  function showMessage(message) {
+  function showMessage(message, tone = "error") {
+    if (!message) {
+      authMessage.className = "notice";
+      authMessage.textContent = "";
+      return;
+    }
+
+    authMessage.className = `notice is-${tone}`;
     authMessage.textContent = message;
+  }
+
+  function resetPasswordVisibility() {
+    if (!passwordInput || !togglePasswordButton) return;
+    passwordInput.type = "password";
+    togglePasswordButton.textContent = "Show";
+    togglePasswordButton.setAttribute("aria-pressed", "false");
+    togglePasswordButton.setAttribute("aria-label", "Show password");
+  }
+
+  if (passwordInput && togglePasswordButton) {
+    togglePasswordButton.addEventListener("click", () => {
+      const showing = passwordInput.type === "password";
+      passwordInput.type = showing ? "text" : "password";
+      togglePasswordButton.textContent = showing ? "Hide" : "Show";
+      togglePasswordButton.setAttribute("aria-pressed", String(showing));
+      togglePasswordButton.setAttribute(
+        "aria-label",
+        showing ? "Hide password" : "Show password"
+      );
+      passwordInput.focus({ preventScroll: true });
+    });
   }
 
   const logoutResult = new URLSearchParams(
@@ -35,10 +66,11 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
 
   if (logoutResult === "warning") {
     showMessage(
-      "This browser is signed out, but Supabase could not confirm remote session revocation. Check your connection before signing in again."
+      "This browser is signed out, but Supabase could not confirm remote session revocation. Check your connection before signing in again.",
+      "warning"
     );
   } else if (logoutResult === "success") {
-    showMessage("You have been logged out.");
+    showMessage("You have been logged out securely.", "success");
   }
 
 
@@ -259,8 +291,9 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
     document.getElementById("adminEmail").textContent = "";
 
     loginForm.reset();
+    resetPasswordVisibility();
 
-    showMessage("Signing out…");
+    showMessage("Signing out…", "loading");
 
     await logoutAndRedirect(
       authClient,
@@ -331,6 +364,8 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
     document.getElementById("adminEmail").textContent =
       user.email || "Administrator";
 
+    showMessage("Administrator access verified.", "success");
+
     authView.hidden = true;
     dashboardView.hidden = false;
 
@@ -364,10 +399,13 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
 
     if (!authClient) return;
 
+    resetPasswordVisibility();
     loginButton.disabled = true;
+    loginButton.textContent = "Verifying access…";
 
     showMessage(
-      "Signing in and verifying administrator access…"
+      "Signing in and verifying administrator access…",
+      "loading"
     );
 
     try {
@@ -404,11 +442,13 @@ import { renderSecurityView } from "./admin-security.js?v=20261205-cse1";
       }
 
       showMessage(
-        error.message || "Sign-in could not be completed."
+        error.message || "Sign-in could not be completed.",
+        "error"
       );
 
     } finally {
       loginButton.disabled = false;
+      loginButton.textContent = "Sign in securely";
     }
   });
 

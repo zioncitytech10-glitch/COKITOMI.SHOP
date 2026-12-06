@@ -137,8 +137,7 @@ export async function renderSecurityView(host, api) {
   });
 
   // 2. Security Audit Logs Viewer
-  const logsCard = make("section", "admin-record");
-  logsCard.style.marginTop = "18px";
+  const logsCard = make("section", "admin-record admin-record-spaced");
   logsCard.append(make("h3", "", "Recent CSE Security Audit Logs"));
   const logsHost = make("div", "admin-product-list");
   logsCard.append(logsHost);
