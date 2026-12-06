@@ -172,20 +172,48 @@ function unwrapFreightOptions(response, detail) {
   const root = response?.aliexpress_ds_freight_query_response?.result
     || response?.result
     || response?.data;
-  const rawOptions = root?.delivery_options?.delivery_option_d_t_o
+  const container = root?.result_data
+    || root?.freight_result
+    || root;
+  const rawOptions = container?.delivery_options?.delivery_option_d_t_o
+    || container?.delivery_options
+    || container?.aeop_freight_calculate_result_for_buyer_d_t_o_list
+    || root?.delivery_options?.delivery_option_d_t_o
     || root?.delivery_options
-    || root?.aeop_freight_calculate_result_for_buyer_d_t_o_list
-    || (Array.isArray(root) ? root : []);
+    || (Array.isArray(container) ? container : []);
   const options = Array.isArray(rawOptions) ? rawOptions : [];
   const parsed = options
     .map((opt) => {
-      const freeShipping = opt?.free_shipping === true || String(opt?.free_shipping).toLowerCase() === "true";
+      const freeShipping = opt?.free_shipping === true
+        || String(opt?.free_shipping).toLowerCase() === "true"
+        || /free\s*shipping/i.test(String(opt?.shipping_fee_format || ""));
+      const centVal = opt?.shipping_fee_cent !== undefined && opt?.shipping_fee_cent !== null && opt?.shipping_fee_cent !== ""
+        ? Number(opt.shipping_fee_cent)
+        : null;
+      const scalarShippingFee = (typeof opt?.shipping_fee === "string" || typeof opt?.shipping_fee === "number")
+        ? opt.shipping_fee
+        : null;
       const fee = freeShipping
         ? 0
-        : parseMoney(first(opt?.shipping_fee_cent != null ? Number(opt.shipping_fee_cent) / 100 : null, opt?.shipping_fee, opt?.freight?.amount, opt?.freight_amount, opt?.price));
+        : parseMoney(first(
+          centVal !== null && Number.isFinite(centVal) ? centVal / 100 : null,
+          opt?.shipping_fee?.amount,
+          opt?.freight_amt?.amount,
+          opt?.freight?.amount,
+          scalarShippingFee,
+          opt?.shipping_fee_format,
+          opt?.freight_amount,
+          opt?.price,
+        ));
       return {
         cost: fee,
-        days: parseDeliveryDays(first(opt?.max_delivery_days, opt?.estimated_delivery_time, opt?.delivery_date_desc)),
+        days: parseDeliveryDays(first(
+          opt?.max_delivery_days,
+          opt?.estimated_delivery_time,
+          opt?.delivery_date_desc,
+          opt?.time,
+          opt?.min_delivery_days,
+        )),
         name: String(first(opt?.company, opt?.service_name, opt?.code, "AliExpress Shipping")),
       };
     })
@@ -195,8 +223,14 @@ function unwrapFreightOptions(response, detail) {
   if (parsed.length) return parsed[0];
 
   // Fallback to verified logistics_info_dto on product detail only if freight fee is explicitly numeric
-  const logisticsDto = detail?.logistics_info_dto;
-  const detailFee = parseMoney(first(logisticsDto?.freight_amount, logisticsDto?.shipping_fee));
+  const logisticsDto = detail?.logistics_info_dto || detail?.ae_item_base_info_dto?.logistics_info_dto;
+  const detailFee = parseMoney(first(
+    logisticsDto?.freight_amount,
+    logisticsDto?.shipping_fee?.amount,
+    typeof logisticsDto?.shipping_fee === "string" || typeof logisticsDto?.shipping_fee === "number"
+      ? logisticsDto.shipping_fee
+      : null,
+  ));
   if (detailFee !== null) {
     return {
       cost: detailFee,

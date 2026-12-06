@@ -549,3 +549,85 @@ test("AliExpress discovery supports seasonal gift occasions and falls back to DS
   assert.equal(savedRows[0].research_signals.seasonal_collection, "christmas_2026");
   assert.equal(savedRows[0].estimated_landed_cost, 12);
 });
+
+test("AliExpress freight query sends locale/en_US and parses nested result_data object shipping_fee", async () => {
+  const clock = fakeClock();
+  let capturedQueryReq = null;
+  const client = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "secret_freight_test",
+    redirectUri: "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/aliexpress-callback.html",
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+    fetchImpl: async (_url, options) => {
+      const params = new URLSearchParams(options.body);
+      const method = params.get("method");
+      if (method === "aliexpress.ds.text.search") {
+        return Response.json({
+          aliexpress_ds_text_search_response: {
+            data: { products: [{ itemId: "100500998877", title: "Valentine Heart Teddy Bear Plush Toy" }] },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.product.get") {
+        return Response.json({
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: "Valentine Heart Teddy Bear Plush Toy", detail: "Plush bear gift" },
+              ae_multimedia_info_dto: { image_urls: "https://ae01.alicdn.com/kf/Sval.jpg" },
+              ae_item_sku_info_dtos: [{ sku_id: "120000111222", offer_sale_price: "10.00", sku_available_stock: 50 }],
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.freight.query") {
+        capturedQueryReq = JSON.parse(params.get("queryDeliveryReq"));
+        return Response.json({
+          aliexpress_ds_freight_query_response: {
+            result: {
+              success: true,
+              result_data: {
+                delivery_options: [
+                  {
+                    service_name: "AliExpress Standard Shipping",
+                    company: "CAINIAO",
+                    shipping_fee: { amount: "2.50", currency: "USD" },
+                    estimated_delivery_time: "10-15",
+                  },
+                ],
+              },
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+  client.tokenState = {
+    accessToken: "valid_tok",
+    refreshToken: "valid_ref",
+    accessExpiresAt: clock.now() + 3600_000,
+    refreshExpiresAt: clock.now() + 86400_000,
+  };
+
+  let savedRows = [];
+  const discovery = new AliExpressDiscovery({
+    aliexpress: client,
+    config: { maxUniqueCandidates: 1, maxProductDetailRequests: 1, targetMargin: 0.5, paymentFeeRate: 0.03 },
+    supabase: {
+      async saveRecommendations(rows) {
+        savedRows = rows;
+        return { total: rows.length, created: rows.length, refreshed: 0, refreshedByStatus: {} };
+      },
+    },
+  });
+
+  await discovery.research({ category: "teddy_bears", season: "valentines_2027" });
+  assert.equal(capturedQueryReq.locale, "en_US");
+  assert.equal(capturedQueryReq.language, "en_US");
+  assert.equal(savedRows[0].shipping_cost, 2.5);
+  assert.equal(savedRows[0].delivery_days, 15);
+  assert.equal(savedRows[0].estimated_landed_cost, 12.5);
+  // 12.5 / (1 - 0.5 - 0.03) = 26.60
+  assert.equal(savedRows[0].suggested_retail_price, 26.6);
+});

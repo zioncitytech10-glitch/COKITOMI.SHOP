@@ -716,16 +716,23 @@ export class AliExpressClient {
     quantity = 1,
     shipToCountry = "US",
     currency = "USD",
-    language = "EN",
+    language = "en_US",
+    locale = "en_US",
   }) {
+    const normalizedLang = String(language || "en_US").includes("_")
+      ? String(language)
+      : `${String(language || "en").toLowerCase()}_${String(shipToCountry || "US").toUpperCase()}`;
+    const normalizedLocale = String(locale || normalizedLang);
+    const numericProductId = /^\d{1,15}$/.test(String(productId)) ? Number(productId) : String(productId);
     return this.callMethod("aliexpress.ds.freight.query", {
       queryDeliveryReq: {
-        productId: String(productId),
+        productId: numericProductId,
         selectedSkuId: skuId ? String(skuId) : undefined,
         quantity: Math.max(1, Math.floor(Number(quantity) || 1)),
-        shipToCountry,
-        currency,
-        language,
+        shipToCountry: String(shipToCountry || "US").toUpperCase(),
+        currency: String(currency || "USD").toUpperCase(),
+        locale: normalizedLocale,
+        language: normalizedLang,
       },
     });
   }
