@@ -413,6 +413,57 @@ export class SupabaseService {
     });
   }
 
+  // Move all pending, unpublished recommendations into recoverable trash.
+  async archivePendingRecommendations() {
+    const params = new URLSearchParams({
+      status: "eq.pending",
+      published_product_id: "is.null",
+      deleted_at: "is.null",
+      select: "id",
+    });
+    return this.#db(`product_recommendations?${params}`, {
+      method: "PATCH",
+      body: { deleted_at: new Date().toISOString() },
+    });
+  }
+
+  // Keep only the top maxKeep unpublished pending recommendations (ordered by commercial_score, then researched_at)
+  // and move overflow records into recoverable trash without touching approved or published items.
+  async prunePendingRecommendations(maxKeep = 12) {
+    const limit = Math.max(1, Math.min(50, Number(maxKeep) || 12));
+    const params = new URLSearchParams({
+      select: "id",
+      status: "eq.pending",
+      published_product_id: "is.null",
+      deleted_at: "is.null",
+      order: "commercial_score.desc,researched_at.desc",
+      limit: "500",
+    });
+    const rows = await this.#db(`product_recommendations?${params}`);
+    if (!Array.isArray(rows) || rows.length <= limit) {
+      return { kept: Array.isArray(rows) ? rows.length : 0, archived: 0 };
+    }
+    const overflowIds = rows.slice(limit).map((r) => r?.id).filter(Boolean);
+    if (!overflowIds.length) {
+      return { kept: limit, archived: 0 };
+    }
+    const archiveParams = new URLSearchParams({
+      id: `in.(${overflowIds.join(",")})`,
+      status: "eq.pending",
+      published_product_id: "is.null",
+      deleted_at: "is.null",
+      select: "id",
+    });
+    const archivedRows = await this.#db(`product_recommendations?${archiveParams}`, {
+      method: "PATCH",
+      body: { deleted_at: new Date().toISOString() },
+    });
+    return {
+      kept: limit,
+      archived: Array.isArray(archivedRows) ? archivedRows.length : 0,
+    };
+  }
+
   async restoreRecommendation(id) {
     const params = new URLSearchParams({
       id: `eq.${id}`,

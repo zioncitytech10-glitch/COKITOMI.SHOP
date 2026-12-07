@@ -952,14 +952,18 @@ const server = createServer(async (req, res) => {
           : send(res, 404, { error: "Recommendation not found, already in trash, or already published" });
       }
 
-      // Bulk cleanup moves rejected, unpublished recommendations into recoverable trash.
+      // Bulk cleanup moves pending or rejected, unpublished recommendations into recoverable trash.
       if (req.method === "DELETE" && url.pathname === "/api/admin/recommendations") {
         const status = url.searchParams.get("status");
         if (status === "trash" && url.searchParams.get("permanent") === "true") {
           const deleted = await supabase.permanentlyDeleteTrash();
           return send(res, 200, { permanentlyDeleted: true, count: deleted.length });
         }
-        if (status !== "rejected") return send(res, 400, { error: "Bulk archive is only available for rejected recommendations" });
+        if (status === "pending") {
+          const archived = await supabase.archivePendingRecommendations();
+          return send(res, 200, { archived: true, count: archived.length });
+        }
+        if (status !== "rejected") return send(res, 400, { error: "Bulk archive is only available for pending or rejected recommendations" });
         const archived = await supabase.archiveRejectedRecommendations();
         return send(res, 200, { archived: true, count: archived.length });
       }

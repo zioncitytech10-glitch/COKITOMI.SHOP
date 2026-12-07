@@ -407,6 +407,8 @@ export class AliExpressDiscovery {
       recommendationsCreated: 0,
       recommendationsRefreshed: 0,
       recommendationsRefreshedByStatus: {},
+      pendingCap: this.config.maxPendingRecommendations || 12,
+      pendingArchived: 0,
       productsFilteredAsIrrelevant: 0,
       candidateOutcomes: [],
       rateLimitStoppedSearch: false,
@@ -487,7 +489,11 @@ export class AliExpressDiscovery {
       return ratingB - ratingA;
     });
     diagnostics.uniqueProducts = allCandidates.length;
-    const maxDetailRequests = Math.min(maxUniqueCandidates, this.config.maxProductDetailRequests || 20);
+    const maxDetailRequests = Math.min(
+      maxUniqueCandidates,
+      this.config.maxProductDetailRequests || 20,
+      this.config.aliexpressMaxResultsPerRun || 12,
+    );
     const toEvaluate = allCandidates.slice(0, maxDetailRequests);
     for (const skipped of allCandidates.slice(maxDetailRequests)) {
       diagnostics.productsSkipped++;
@@ -560,6 +566,10 @@ export class AliExpressDiscovery {
       diagnostics.recommendationsRefreshed = Number.isSafeInteger(saved?.refreshed) ? saved.refreshed : 0;
       diagnostics.recommendationsRefreshedByStatus = saved?.refreshedByStatus || {};
       diagnostics.recommendationsSaved = diagnostics.recommendationsCreated;
+      if (typeof this.supabase.prunePendingRecommendations === "function") {
+        const pruned = await this.supabase.prunePendingRecommendations(diagnostics.pendingCap);
+        diagnostics.pendingArchived = pruned?.archived ?? 0;
+      }
     }
 
     diagnostics.duplicateRequests = diagnostics.duplicateSearchResults + diagnostics.searchesFromCache;

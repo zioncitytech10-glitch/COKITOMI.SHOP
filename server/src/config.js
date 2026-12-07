@@ -90,6 +90,8 @@ export function loadConfig(env = process.env) {
     maxSearchResults: Math.min(100, Math.max(1, Number(env.CJ_MAX_SEARCH_RESULTS || 50))),
     maxUniqueCandidates: Math.min(100, Math.max(1, Number(env.CJ_MAX_UNIQUE_CANDIDATES || env.CJ_MAX_CANDIDATES || 40))),
     maxProductDetailRequests: Math.min(100, Math.max(1, Number(env.CJ_MAX_PRODUCT_DETAIL_REQUESTS || env.CJ_MAX_UNIQUE_CANDIDATES || env.CJ_MAX_CANDIDATES || 40))),
+    aliexpressMaxResultsPerRun: Math.min(20, Math.max(5, Number(env.ALIEXPRESS_MAX_RESULTS_PER_RUN || 12))),
+    maxPendingRecommendations: Math.min(25, Math.max(5, Number(env.DISCOVERY_MAX_PENDING || 12))),
     maxVariantsPerProduct: Math.min(50, Math.max(1, Number(env.CJ_MAX_VARIANTS_PER_PRODUCT || 12))),
     requestIntervalMs: Math.max(2000, Number(env.CJ_REQUEST_INTERVAL_MS || 2000)),
     maxRateLimitRetries: Math.min(3, Math.max(0, Number(env.CJ_MAX_RATE_LIMIT_RETRIES || 0))),

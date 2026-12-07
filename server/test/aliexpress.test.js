@@ -861,3 +861,117 @@ test("validatePublishRequest allows omitted price for automatic 50% margin and r
   assert.equal(updated.suggested_retail_price, 35.11);
   assert.ok(Math.abs(updated.estimated_margin - 0.5) < 0.002);
 });
+
+test("AliExpressDiscovery caps per-run evaluations at aliexpressMaxResultsPerRun and prunes pending queue", async () => {
+  const clock = fakeClock();
+  const candidates = Array.from({ length: 15 }, (_, idx) => ({
+    itemId: `100500900${idx}`,
+    title: `Top Selling Teddy Bear Plush ${idx}`,
+    orders: String(1000 - idx * 20),
+    evaluate_rate: "4.9",
+  }));
+  let detailCalls = 0;
+  let prunedLimit = null;
+
+  const client = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "test_secret_not_real",
+    redirectUri: "https://example.com/callback",
+    nowImpl: () => clock.now(),
+    fetchImpl: async (_url, options) => {
+      const form = new URLSearchParams(options.body);
+      const method = form.get("method");
+      if (method === "aliexpress.ds.text.search") {
+        return Response.json({
+          aliexpress_ds_text_search_response: {
+            data: { products: { selection_search_product: candidates } },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.product.get") {
+        detailCalls++;
+        const pid = form.get("product_id");
+        return Response.json({
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: `Teddy Bear Plush ${pid}`, detail: "Soft teddy bear", avg_evaluation_rating: "4.9", evaluation_count: 150 },
+              ae_multimedia_info_dto: { image_urls: "https://ae01.alicdn.com/kf/Sbear.jpg" },
+              ae_item_sku_info_dtos: [{ sku_id: "sku-1", offer_sale_price: "10.00", sku_available_stock: 50 }],
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.freight.query") {
+        return Response.json({
+          aliexpress_ds_freight_query_response: {
+            result: { delivery_options: [{ service_name: "AliExpress Standard", shipping_fee_cent: "4.00", max_delivery_days: "9" }] },
+          },
+        });
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+  client.tokenState = {
+    accessToken: "valid_tok",
+    refreshToken: "valid_ref",
+    accessExpiresAt: clock.now() + 3600_000,
+    refreshExpiresAt: clock.now() + 86400_000,
+  };
+
+  const discovery = new AliExpressDiscovery({
+    aliexpress: client,
+    config: {
+      maxUniqueCandidates: 40,
+      maxProductDetailRequests: 40,
+      aliexpressMaxResultsPerRun: 12,
+      maxPendingRecommendations: 12,
+      targetMargin: 0.5,
+      paymentFeeRate: 0.03,
+    },
+    supabase: {
+      async saveRecommendations(rows) {
+        return { total: rows.length, created: rows.length, refreshed: 0, refreshedByStatus: {} };
+      },
+      async prunePendingRecommendations(limit) {
+        prunedLimit = limit;
+        return { kept: limit, archived: 5 };
+      },
+    },
+  });
+
+  const result = await discovery.research({ category: "teddy_bears", keywords: ["teddy bear plush toy"] });
+  assert.equal(detailCalls, 12);
+  assert.equal(prunedLimit, 12);
+  assert.equal(result.diagnostics.pendingCap, 12);
+  assert.equal(result.diagnostics.pendingArchived, 5);
+});
+
+test("SupabaseService.prunePendingRecommendations keeps top N pending items and archives only unpublished pending overflow", async () => {
+  const requests = [];
+  const rows = Array.from({ length: 15 }, (_, idx) => ({ id: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, "0")}` }));
+  const sb = new SupabaseService({
+    supabaseUrl: "https://example.supabase.co",
+    publishableKey: "pub_key",
+    serviceRoleKey: "sb_secret_test_key",
+    adminUserIds: new Set(["11111111-1111-4111-8111-111111111111"]),
+    fetchImpl: async (url, options = {}) => {
+      requests.push({ url: String(url), method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
+      if ((options.method || "GET") === "GET") {
+        return Response.json(rows);
+      }
+      return Response.json(rows.slice(12));
+    },
+  });
+
+  const result = await sb.prunePendingRecommendations(12);
+  assert.equal(result.kept, 12);
+  assert.equal(result.archived, 3);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].url.includes("status=eq.pending"));
+  assert.ok(requests[0].url.includes("published_product_id=is.null"));
+  assert.ok(requests[0].url.includes("order=commercial_score.desc%2Cresearched_at.desc"));
+  assert.equal(requests[1].method, "PATCH");
+  assert.ok(requests[1].url.includes("status=eq.pending"));
+  assert.ok(requests[1].url.includes("published_product_id=is.null"));
+  assert.ok(typeof requests[1].body.deleted_at === "string");
+});

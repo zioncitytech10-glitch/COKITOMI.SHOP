@@ -516,6 +516,11 @@ export class ProductDiscovery {
         // Kept for API compatibility: "saved" now means newly created, not an
         // existing record that was merely refreshed by the upsert.
         diagnostics.recommendationsSaved = created;
+        diagnostics.pendingCap = this.config.maxPendingRecommendations || 12;
+        if (typeof this.supabase.prunePendingRecommendations === "function") {
+          const pruned = await this.supabase.prunePendingRecommendations(diagnostics.pendingCap);
+          diagnostics.pendingArchived = pruned?.archived ?? 0;
+        }
       } catch (error) {
         recordFailure("supabase_save", error);
         error.discoveryDiagnostics = diagnostics;

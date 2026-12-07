@@ -118,6 +118,19 @@ export async function renderSupplierView(host, api) {
   outcomeDetails.append(make("summary", "", "Candidate evaluation details"));
   const outcomeList = make("ul", "record-meta"); outcomeDetails.append(outcomeList); host.append(outcomeDetails);
   const cleanup = make("div", "supplier-cleanup");
+  const clearPending = make("button", "quiet-button danger-button", "Move all pending to Trash");
+  clearPending.type = "button"; clearPending.hidden = true;
+  clearPending.addEventListener("click", async () => {
+    const confirmed = window.confirm("Move every pending, unpublished supplier recommendation to Trash? Approved and published products will not be touched.");
+    if (!confirmed) return;
+    clearPending.disabled = true;
+    try {
+      const result = await api("/api/admin/recommendations?status=pending", { method: "DELETE" });
+      notice.textContent = `Moved ${result.count} pending recommendation record(s) to Trash.`;
+      await refresh();
+    } catch (error) { notice.textContent = error.message; }
+    finally { clearPending.disabled = false; }
+  });
   const clearRejected = make("button", "quiet-button danger-button", "Move all rejected, unpublished records to Trash");
   clearRejected.type = "button"; clearRejected.hidden = true;
   clearRejected.addEventListener("click", async () => {
@@ -143,7 +156,7 @@ export async function renderSupplierView(host, api) {
     } catch (error) { notice.textContent = error.message; }
     finally { emptyTrash.disabled = false; }
   });
-  cleanup.append(clearRejected, emptyTrash); host.append(cleanup);
+  cleanup.append(clearPending, clearRejected, emptyTrash); host.append(cleanup);
   const list = make("div", "admin-product-list"); host.append(list);
   const refresh = async () => {
     list.replaceChildren(make("p", "muted", "Loading recommendations…"));
@@ -157,6 +170,7 @@ export async function renderSupplierView(host, api) {
       const filteredRecommendations = recommendationCategory.value === "all"
         ? bySupplier
         : bySupplier.filter((item) => item.research_signals?.product_category === recommendationCategory.value);
+      clearPending.hidden = status.value !== "pending" || !allRecommendations.length;
       clearRejected.hidden = status.value !== "rejected" || !allRecommendations.length;
       emptyTrash.hidden = status.value !== "trash" || !allRecommendations.length;
       if (!filteredRecommendations.length) {
@@ -218,7 +232,10 @@ export async function renderSupplierView(host, api) {
         : `Research complete (${providerLabel}) for ${category.options[category.selectedIndex].text}.`;
       const liveAttempted = d.searchesLiveAttempted ?? Math.max(0, (d.searchesAttempted ?? 0) - (d.searchesFromCache ?? 0));
       const liveSucceeded = d.searchesLiveSucceeded ?? Math.max(0, (d.searchesSucceeded ?? 0) - (d.searchesFromCache ?? 0));
-      notice.textContent = `${rateLimitWarning} ${recordSummary} Live ${providerLabel} searches: ${liveSucceeded}/${liveAttempted} successful (cached: ${d.searchesFromCache ?? 0}, rate-limited: ${d.searchesRateLimited ?? 0}, skipped: ${d.searchesSkipped ?? 0}); products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateRequests ?? d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limited requests: ${d.rateLimitedRequests ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}; retries: ${d.retriedRequests ?? 0}; recoveries: ${d.recoveredRequests ?? 0}.${circuitNote}${reconciliation}${failureSummary}`;
+      const pendingCapNote = d.pendingArchived > 0
+        ? ` Pending queue automatically kept the top ${d.pendingCap ?? 12} fast-selling items (${d.pendingArchived} older/lower-ranked moved to Trash).`
+        : "";
+      notice.textContent = `${rateLimitWarning} ${recordSummary}${pendingCapNote} Live ${providerLabel} searches: ${liveSucceeded}/${liveAttempted} successful (cached: ${d.searchesFromCache ?? 0}, rate-limited: ${d.searchesRateLimited ?? 0}, skipped: ${d.searchesSkipped ?? 0}); products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateRequests ?? d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limited requests: ${d.rateLimitedRequests ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}; retries: ${d.retriedRequests ?? 0}; recoveries: ${d.recoveredRequests ?? 0}.${circuitNote}${reconciliation}${failureSummary}`;
       const outcomes = Array.isArray(d.candidateOutcomes) ? d.candidateOutcomes : [];
       for (const item of outcomes) {
         const label = `${String(item.outcome || "unknown").replaceAll("_", " ")}: ${item.title || item.productId || "CJ product"} — ${item.reason || "No reason returned"}`;
