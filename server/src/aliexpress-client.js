@@ -659,7 +659,7 @@ export class AliExpressClient {
     targetLanguage = "EN",
     pageNo = 1,
     pageSize = 20,
-    sort = "SALE_PRICE_ASC",
+    sort = "ORDERS_DESC",
   } = {}) {
     return this.callMethod("aliexpress.ds.text.search", {
       keyWord: keyword,

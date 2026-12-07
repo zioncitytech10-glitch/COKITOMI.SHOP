@@ -49,10 +49,11 @@ export function validatePublishRequest(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw Object.assign(new Error("Invalid publish request"), { status: 400 });
   if (Object.keys(input).some((key) => !["slug", "price", "collection_ids"].includes(key))) throw Object.assign(new Error("Unsupported publish fields"), { status: 400 });
   const slug = input.slug;
-  const price = input.price;
+  const hasExplicitPrice = input.price !== undefined && input.price !== null && input.price !== "";
+  const price = hasExplicitPrice ? input.price : null;
   const collectionIds = input.collection_ids ?? [];
   if (typeof slug !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 180) throw Object.assign(new Error("A valid storefront slug is required"), { status: 400 });
-  if (!Number.isFinite(price) || price <= 0 || price > 1000000) throw Object.assign(new Error("A positive retail price is required"), { status: 400 });
+  if (hasExplicitPrice && (!Number.isFinite(price) || price <= 0 || price > 1000000)) throw Object.assign(new Error("A positive retail price is required"), { status: 400 });
   if (!Array.isArray(collectionIds) || collectionIds.length < 1 || collectionIds.length > STOREFRONT_COLLECTIONS.length || collectionIds.some((value) => typeof value !== "string" || !STOREFRONT_COLLECTION_IDS.has(value)) || new Set(collectionIds).size !== collectionIds.length) throw Object.assign(new Error("Choose at least one valid COKITOMI storefront collection"), { status: 400 });
   return { slug, price, collectionIds };
 }

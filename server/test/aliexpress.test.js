@@ -719,3 +719,145 @@ test("AliExpress discovery handles decimal shipping_fee_cent and validatePublish
     { status: 400 },
   );
 });
+
+test("AliExpress searchProducts defaults to ORDERS_DESC and research evaluates highest-selling items first", async () => {
+  const capturedSearchParams = [];
+  const evaluatedProductIds = [];
+  const clock = fakeClock();
+  const client = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "test_secret_not_real",
+    redirectUri: "https://example.com/callback",
+    nowImpl: () => clock.now(),
+    fetchImpl: async (_url, options) => {
+      const form = new URLSearchParams(options.body);
+      const method = form.get("method");
+      if (method === "aliexpress.ds.text.search") {
+        capturedSearchParams.push(Object.fromEntries(form.entries()));
+        return Response.json({
+          aliexpress_ds_text_search_response: {
+            data: {
+              products: {
+                selection_search_product: [
+                  { itemId: "100500001", title: "Low Volume Teddy Bear Plush", orders: "3", evaluate_rate: "4.5" },
+                  { itemId: "100500002", title: "Top Selling Giant Teddy Bear Plush", orders: "2,450+", evaluate_rate: "4.9" },
+                  { itemId: "100500003", title: "Mid Volume Cute Teddy Bear Plush", orders: "420", evaluate_rate: "4.8" },
+                ],
+              },
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.product.get") {
+        const pid = form.get("product_id");
+        evaluatedProductIds.push(pid);
+        return Response.json({
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: `Teddy Bear Plush ${pid}`, detail: "Soft teddy bear", avg_evaluation_rating: "4.9", evaluation_count: 150 },
+              ae_multimedia_info_dto: { image_urls: "https://ae01.alicdn.com/kf/Sbear.jpg" },
+              ae_item_sku_info_dtos: [{ sku_id: "sku-1", offer_sale_price: "10.00", sku_available_stock: 50 }],
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.freight.query") {
+        return Response.json({
+          aliexpress_ds_freight_query_response: {
+            result: { delivery_options: [{ service_name: "AliExpress Standard", shipping_fee_cent: "4.00", max_delivery_days: "9" }] },
+          },
+        });
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+  client.tokenState = {
+    accessToken: "valid_tok",
+    refreshToken: "valid_ref",
+    accessExpiresAt: clock.now() + 3600_000,
+    refreshExpiresAt: clock.now() + 86400_000,
+  };
+
+  let savedRows = [];
+  const discovery = new AliExpressDiscovery({
+    aliexpress: client,
+    config: { maxUniqueCandidates: 10, maxProductDetailRequests: 2, targetMargin: 0.5, paymentFeeRate: 0.03 },
+    supabase: {
+      async saveRecommendations(rows) {
+        savedRows = rows;
+        return { total: rows.length, created: rows.length, refreshed: 0, refreshedByStatus: {} };
+      },
+    },
+  });
+
+  await discovery.research({ category: "teddy_bears", keywords: ["teddy bear plush toy"] });
+  assert.equal(capturedSearchParams[0].sortBy, "ORDERS_DESC");
+  assert.deepEqual(evaluatedProductIds, ["100500002", "100500003"]);
+  assert.equal(savedRows[0].research_signals.orders_count, 2450);
+  assert.equal(savedRows[1].research_signals.orders_count, 420);
+});
+
+test("validatePublishRequest allows omitted price for automatic 50% margin and refreshRecommendationPricing computes live 50% retail price", async () => {
+  const autoReq = validatePublishRequest({
+    slug: "auto-priced-bear-123",
+    collection_ids: ["birthday-gifts", "christmas-gifts"],
+  });
+  assert.equal(autoReq.price, null);
+  assert.deepEqual(autoReq.collectionIds, ["birthday-gifts", "christmas-gifts"]);
+
+  assert.throws(
+    () => validatePublishRequest({ slug: "bad-zero-price", price: 0, collection_ids: ["birthday-gifts"] }),
+    { status: 400 },
+  );
+  assert.throws(
+    () => validatePublishRequest({ slug: "bad-string-price", price: "free", collection_ids: ["birthday-gifts"] }),
+    { status: 400 },
+  );
+
+  const patched = [];
+  const discovery = new AliExpressDiscovery({
+    aliexpress: {
+      async getProduct() {
+        return {
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: "Luxury Rose Teddy Bear", avg_evaluation_rating: "4.8", evaluation_count: 95 },
+              ae_item_sku_info_dtos: [{ sku_id: "sku-rose", offer_sale_price: "12.00", sku_available_stock: 30 }],
+            },
+          },
+        };
+      },
+      async queryFreight() {
+        return {
+          aliexpress_ds_freight_query_response: {
+            result: { delivery_options: [{ service_name: "AliExpress Standard", shipping_fee_cent: "4.50", max_delivery_days: "10" }] },
+          },
+        };
+      },
+    },
+    config: { targetMargin: 0.5, paymentFeeRate: 0.03 },
+    supabase: {
+      async updateRecommendationPricing(id, patch) {
+        patched.push({ id, patch });
+        return { id, status: "approved", ...patch };
+      },
+    },
+  });
+
+  const updated = await discovery.refreshRecommendationPricing({
+    id: "11111111-1111-4111-8111-111111111111",
+    cj_product_id: "ae:1005005868734509",
+    supplier_data: { supplier: "AliExpress", supplier_product_id: "1005005868734509" },
+    research_signals: { orders_count: 350 },
+    status: "approved",
+  });
+
+  // Landed = 12.00 + 4.50 = 16.50; 50% net profit after 3% fee -> 16.50 / 0.47 = $35.11
+  assert.equal(patched.length, 1);
+  assert.equal(updated.status, "approved");
+  assert.equal(updated.supplier_price, 12);
+  assert.equal(updated.shipping_cost, 4.5);
+  assert.equal(updated.estimated_landed_cost, 16.5);
+  assert.equal(updated.suggested_retail_price, 35.11);
+  assert.ok(Math.abs(updated.estimated_margin - 0.5) < 0.002);
+});

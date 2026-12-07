@@ -108,6 +108,25 @@ function parseNonNegativeInt(value) {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
 }
 
+function parseOrderVolume(value) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+  const digits = String(value).replace(/,/g, "").match(/\d+/);
+  if (!digits) return null;
+  const parsed = Number(digits[0]);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : null;
+}
+
+function extractOrderCount(item) {
+  return parseOrderVolume(first(
+    item?.orders,
+    item?.sales,
+    item?.lastest_volume,
+    item?.volume,
+    item?.trade_count,
+  ));
+}
+
 function parseDeliveryDays(value) {
   if (value === undefined || value === null || value === "") return null;
   const matches = String(value).match(/\d+(?:\.\d+)?/g);
@@ -300,6 +319,7 @@ export class AliExpressDiscovery {
         targetLanguage: "EN",
         pageNo: 1,
         pageSize: Math.min(50, this.config.maxSearchResults || 20),
+        sort: "ORDERS_DESC",
       });
     } catch (error) {
       if (error?.providerCode === "EXCEPTION_TEXT_SEARCH_FOR_DS" && typeof this.aliexpress.getRecommendedFeed === "function") {
@@ -459,7 +479,13 @@ export class AliExpressDiscovery {
       }
     }
 
-    const allCandidates = [...products.values()];
+    const allCandidates = [...products.values()].sort((a, b) => {
+      const orderDiff = (extractOrderCount(b) ?? 0) - (extractOrderCount(a) ?? 0);
+      if (orderDiff !== 0) return orderDiff;
+      const ratingB = parseMoney(first(b?.evaluate_rate, b?.evaluation_rating)) ?? 0;
+      const ratingA = parseMoney(first(a?.evaluate_rate, a?.evaluation_rating)) ?? 0;
+      return ratingB - ratingA;
+    });
     diagnostics.uniqueProducts = allCandidates.length;
     const maxDetailRequests = Math.min(maxUniqueCandidates, this.config.maxProductDetailRequests || 20);
     const toEvaluate = allCandidates.slice(0, maxDetailRequests);
@@ -556,6 +582,41 @@ export class AliExpressDiscovery {
     return { searched: diagnostics.uniqueProducts, saved: diagnostics.recommendationsSaved, diagnostics };
   }
 
+  #extractVariants(detail) {
+    const rawSkus = unwrapSkuList(detail);
+    const maxVariants = this.config.maxVariantsPerProduct || 12;
+    const variantRecords = rawSkus.slice(0, maxVariants).map((sku) => {
+      const skuId = String(first(sku?.sku_id, sku?.id, "")).trim() || null;
+      const skuAttr = String(first(sku?.sku_attr, sku?.id, "")).trim() || null;
+      const props = Array.isArray(sku?.ae_sku_property_dtos?.ae_sku_property_d_t_o)
+        ? sku.ae_sku_property_dtos.ae_sku_property_d_t_o
+        : Array.isArray(sku?.ae_sku_property_dtos) ? sku.ae_sku_property_dtos : [];
+      const optionLabel = props
+        .map((p) => first(p?.property_value_definition_name, p?.sku_property_value))
+        .filter(Boolean)
+        .join(" / ") || skuAttr || "Standard";
+      const propImage = normalizeHttpsUrl(first(...props.map((p) => p?.sku_image)));
+      const salePrice = parseMoney(first(sku?.offer_sale_price, sku?.sku_price, sku?.price));
+      const stock = parseNonNegativeInt(first(sku?.sku_available_stock, sku?.ipm_sku_stock, sku?.s_k_u_available_stock, sku?.stock));
+
+      return {
+        id: skuId,
+        sku: String(first(sku?.sku_code, skuId, "")).trim() || null,
+        sku_attr: skuAttr,
+        name: optionLabel,
+        image_url: propImage,
+        price: salePrice !== null && salePrice > 0 ? salePrice : null,
+        stock,
+        stock_verified: stock !== null,
+        us_stock: null,
+        us_stock_verified: false,
+        warehouses: [],
+        options: optionLabel,
+      };
+    });
+    return { rawSkus, variantRecords };
+  }
+
   async #evaluateCandidate(summary, { isRelevant, category, season }) {
     const pid = summary._aePid;
     const detailResponse = await this.aliexpress.getProduct({ productId: pid, shipToCountry: "US" });
@@ -591,37 +652,7 @@ export class AliExpressDiscovery {
       };
     }
 
-    const rawSkus = unwrapSkuList(detail);
-    const maxVariants = this.config.maxVariantsPerProduct || 12;
-    const variantRecords = rawSkus.slice(0, maxVariants).map((sku) => {
-      const skuId = String(first(sku?.sku_id, sku?.id, "")).trim() || null;
-      const skuAttr = String(first(sku?.sku_attr, sku?.id, "")).trim() || null;
-      const props = Array.isArray(sku?.ae_sku_property_dtos?.ae_sku_property_d_t_o)
-        ? sku.ae_sku_property_dtos.ae_sku_property_d_t_o
-        : Array.isArray(sku?.ae_sku_property_dtos) ? sku.ae_sku_property_dtos : [];
-      const optionLabel = props
-        .map((p) => first(p?.property_value_definition_name, p?.sku_property_value))
-        .filter(Boolean)
-        .join(" / ") || skuAttr || "Standard";
-      const propImage = normalizeHttpsUrl(first(...props.map((p) => p?.sku_image)));
-      const salePrice = parseMoney(first(sku?.offer_sale_price, sku?.sku_price, sku?.price));
-      const stock = parseNonNegativeInt(first(sku?.sku_available_stock, sku?.ipm_sku_stock, sku?.s_k_u_available_stock, sku?.stock));
-
-      return {
-        id: skuId,
-        sku: String(first(sku?.sku_code, skuId, "")).trim() || null,
-        sku_attr: skuAttr,
-        name: optionLabel,
-        image_url: propImage,
-        price: salePrice !== null && salePrice > 0 ? salePrice : null,
-        stock,
-        stock_verified: stock !== null,
-        us_stock: null,
-        us_stock_verified: false,
-        warehouses: [],
-        options: optionLabel,
-      };
-    });
+    const { rawSkus, variantRecords } = this.#extractVariants(detail);
 
     const selected = variantRecords.find((v) => (v.stock ?? 0) > 0 && v.price !== null)
       || variantRecords.find((v) => v.price !== null)
@@ -646,7 +677,8 @@ export class AliExpressDiscovery {
 
     const ratingRaw = parseMoney(first(baseInfo?.avg_evaluation_rating, summary?.evaluate_rate, summary?.evaluation_rating));
     const rating = ratingRaw !== null && ratingRaw <= 5 ? ratingRaw : null;
-    const reviewCount = parseNonNegativeInt(first(baseInfo?.evaluation_count, summary?.orders)) ?? 0;
+    const ordersCount = extractOrderCount(summary);
+    const reviewCount = parseNonNegativeInt(first(baseInfo?.evaluation_count, ordersCount)) ?? 0;
 
     const scored = scoreCandidate(
       {
@@ -660,7 +692,7 @@ export class AliExpressDiscovery {
         deliveryDays: shipping?.days ?? null,
         rating,
         reviewCount,
-        trending: reviewCount >= 100,
+        trending: (ordersCount ?? 0) >= 100 || reviewCount >= 50,
         newArrival: false,
       },
       this.config,
@@ -727,6 +759,7 @@ export class AliExpressDiscovery {
       research_signals: {
         supplier: "aliexpress",
         searched_keyword: summary._searchedKeyword || null,
+        orders_count: ordersCount,
         product_category: category,
         seasonal_collection: season,
         shipping_quote_available: shippingCostVerified,
@@ -736,6 +769,118 @@ export class AliExpressDiscovery {
       status: "pending",
       researched_at: new Date().toISOString(),
     };
+  }
+
+  /** Refresh live AliExpress SKU + US shipping costs and recompute 50% net-margin pricing. */
+  async refreshRecommendationPricing(recommendation) {
+    const pid = String(
+      recommendation?.supplier_data?.supplier_product_id
+      || recommendation?.supplier_product_id
+      || String(recommendation?.cj_product_id || "").replace(/^ae:/, "")
+      || ""
+    ).trim();
+    if (!pid) {
+      throw Object.assign(new Error("Missing AliExpress product ID"), { status: 400 });
+    }
+
+    const detailResponse = await this.aliexpress.getProduct({ productId: pid, shipToCountry: "US" });
+    const detail = unwrapProductDetail(detailResponse);
+    const baseInfo = detail?.ae_item_base_info_dto || detail;
+    const { rawSkus, variantRecords } = this.#extractVariants(detail);
+
+    const preferredVariantId = recommendation?.supplier_variant_id || recommendation?.cj_variant_id || null;
+    const selected = (preferredVariantId
+      ? variantRecords.find((v) => v.id === preferredVariantId && v.price !== null)
+      : null)
+      || variantRecords.find((v) => (v.stock ?? 0) > 0 && v.price !== null)
+      || variantRecords.find((v) => v.price !== null)
+      || variantRecords[0]
+      || null;
+
+    const freightResponse = await this.aliexpress.queryFreight({
+      productId: pid,
+      skuId: selected?.id || undefined,
+      quantity: 1,
+      shipToCountry: "US",
+      currency: "USD",
+    }).catch(() => null);
+    const shipping = unwrapFreightOptions(freightResponse, detail);
+
+    const supplierPrice = selected?.price ?? null;
+    const supplierPriceVerified = supplierPrice !== null && supplierPrice > 0;
+    const shippingCostVerified = shipping?.cost !== null && shipping?.cost !== undefined && shipping.cost >= 0;
+    const totalStock = variantRecords.some((v) => v.stock_verified)
+      ? variantRecords.reduce((sum, v) => sum + (v.stock ?? 0), 0)
+      : null;
+
+    const ratingRaw = parseMoney(first(baseInfo?.avg_evaluation_rating, recommendation?.review_rating));
+    const rating = ratingRaw !== null && ratingRaw <= 5 ? ratingRaw : (recommendation?.review_rating ?? null);
+    const ordersCount = parseOrderVolume(recommendation?.research_signals?.orders_count);
+    const reviewCount = parseNonNegativeInt(first(baseInfo?.evaluation_count, recommendation?.review_count, ordersCount)) ?? 0;
+
+    const scored = scoreCandidate(
+      {
+        supplierPrice,
+        supplierPriceVerified,
+        shippingCost: shippingCostVerified ? shipping.cost : null,
+        shippingCostVerified,
+        inventory: totalStock ?? recommendation?.inventory ?? 0,
+        usInventory: recommendation?.us_inventory ?? 0,
+        usShippingAvailable: shippingCostVerified,
+        deliveryDays: shipping?.days ?? recommendation?.delivery_days ?? null,
+        rating,
+        reviewCount,
+        trending: (ordersCount ?? 0) >= 100 || reviewCount >= 50,
+        newArrival: false,
+      },
+      this.config,
+    );
+
+    const patch = {
+      supplier_variant_id: selected?.id || recommendation?.supplier_variant_id || null,
+      cj_variant_id: selected?.id || recommendation?.cj_variant_id || null,
+      variant_data: {
+        ...(recommendation?.variant_data || {}),
+        sku: selected?.sku || null,
+        sku_attr: selected?.sku_attr || null,
+        name: selected?.name || null,
+        options: selected?.options || null,
+        variants: variantRecords.length ? variantRecords : (recommendation?.variant_data?.variants || []),
+        total_variants_returned: rawSkus.length,
+        variants_inspected: variantRecords.length,
+        variants_truncated: rawSkus.length > variantRecords.length,
+      },
+      supplier_data: {
+        ...(recommendation?.supplier_data || {}),
+        supplier: "AliExpress",
+        supplier_product_id: pid,
+        inventory_verified: totalStock !== null,
+        price_verified: supplierPriceVerified,
+        shipping_verified: shippingCostVerified,
+        pricing_status: scored.costsVerified ? "estimated_from_verified_costs" : "needs_review_missing_costs",
+      },
+      supplier_price: scored.supplierPrice,
+      shipping_cost: shippingCostVerified ? shipping.cost : null,
+      shipping_method: shipping?.name ?? recommendation?.shipping_method ?? null,
+      delivery_days: shipping?.days ?? recommendation?.delivery_days ?? null,
+      inventory: totalStock ?? recommendation?.inventory ?? 0,
+      review_rating: rating,
+      review_count: reviewCount,
+      suggested_retail_price: scored.suggestedRetail,
+      estimated_landed_cost: scored.landedCost,
+      estimated_profit: scored.estimatedProfit,
+      estimated_margin: scored.estimatedMargin,
+      commercial_score: scored.score,
+      score_breakdown: scored.breakdown,
+      research_signals: {
+        ...(recommendation?.research_signals || {}),
+        shipping_quote_available: shippingCostVerified,
+        commercial_readiness: scored.costsVerified ? "verified_cost_estimate" : "needs_cost_verification",
+      },
+      researched_at: new Date().toISOString(),
+    };
+
+    return this.supabase.updateRecommendationPricing(recommendation.id, patch);
   }
 
   async syncCatalogueInventory(products = []) {

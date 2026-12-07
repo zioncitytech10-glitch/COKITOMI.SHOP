@@ -242,14 +242,19 @@ function renderRecommendation(rec, api, refresh) {
   summary.append(make("h3", "", rec.title), make("p", "", `${supplierName} · Product ID ${value(displaySupplierId)} · Status: ${rec.status} · Commercial score ${value(rec.commercial_score)}/100`));
   head.append(summary); card.append(head);
   const stats = make("div", "record-metrics");
-  for (const detail of [
-    `Supplier price: ${rec.supplier_data?.price_verified ? money(rec.supplier_price) : "Missing / unverified"}`, `Shipping to US (researched variant): ${rec.shipping_cost == null ? "Missing / unverified" : money(rec.shipping_cost)}`,
+  const ordersCount = Number(rec.research_signals?.orders_count);
+  const metricLines = [
+    `Supplier price: ${rec.supplier_data?.price_verified ? money(rec.supplier_price) : "Missing / unverified"}`,
+    `Shipping to US (researched variant): ${rec.shipping_cost == null ? "Missing / unverified" : money(rec.shipping_cost)}`,
     `Delivery estimate (researched variant): ${rec.delivery_days == null ? "Missing / unverified" : `${rec.delivery_days} days (estimate)`}`,
     `Inventory: ${value(rec.inventory)}${rec.supplier_data?.inventory_verified ? " (verified)" : " (unverified)"}`,
-    `US inventory: ${value(rec.us_inventory)}`, `Reviews: ${rec.review_count ? `${rec.review_rating ?? "Rating unavailable"} / 5 · ${rec.review_count}` : "Unavailable"}`,
+    `US inventory: ${value(rec.us_inventory)}`,
+    `Reviews: ${rec.review_count ? `${rec.review_rating ?? "Rating unavailable"} / 5 · ${rec.review_count}` : "Unavailable"}`,
+    ...(Number.isFinite(ordersCount) && ordersCount > 0 ? [`Orders: ${ordersCount.toLocaleString()}`] : []),
     `Estimated landed cost: ${rec.supplier_data?.price_verified && rec.shipping_cost != null ? money(rec.estimated_landed_cost) : "Missing / unverified"} · Estimated margin: ${rec.supplier_data?.price_verified && rec.shipping_cost != null && Number.isFinite(Number(rec.estimated_margin)) ? `${(Number(rec.estimated_margin) * 100).toFixed(1)}%` : "Unavailable"}`,
     `Suggested retail (50% margin): ${rec.supplier_data?.price_verified && rec.shipping_cost != null && Number(rec.suggested_retail_price) > 0 ? money(rec.suggested_retail_price) : "Missing / unverified"} · Estimated profit (after 3% fee): ${rec.supplier_data?.price_verified && rec.shipping_cost != null && Number(rec.estimated_profit) > 0 ? money(rec.estimated_profit) : "Missing / unverified"}`,
-  ]) stats.append(make("span", "", detail));
+  ];
+  for (const detail of metricLines) stats.append(make("span", "", detail));
   card.append(stats);
   const variants = Array.isArray(rec.variant_data?.variants) ? rec.variant_data.variants : [];
   const details = make("details", "variant-details"); details.append(make("summary", "", `${variants.length} variant${variants.length === 1 ? "" : "s"} · all returned variants`));
@@ -296,6 +301,12 @@ function renderRecommendation(rec, api, refresh) {
       actions.append(action("Reject", "quiet-button danger-button", async () => { await changeStatus(api, rec.id, "rejected"); await refresh(); }));
     }
     if (rec.status === "approved" && !rec.published_product_id) actions.append(makePublishForm(rec, api, refresh));
+    if (!rec.published_product_id && supplierName === "AliExpress") {
+      actions.append(action("Refresh live US price", "quiet-button", async () => {
+        await api(`/api/admin/recommendations/${encodeURIComponent(rec.id)}/refresh-pricing`, { method: "POST" });
+        await refresh();
+      }));
+    }
     if (!rec.published_product_id) actions.append(action("Move to Trash", "quiet-button danger-button", async () => {
       if (!window.confirm(`Move "${rec.title}" to Trash? You can restore it later.`)) return;
       await api(`/api/admin/recommendations/${encodeURIComponent(rec.id)}`, { method: "DELETE" });
@@ -339,19 +350,11 @@ function suggestedStorefrontCollections(rec) {
 
 function makePublishForm(rec, api, refresh) {
   const details = make("details", "publish-details");
-  details.append(make("summary", "primary-button", "Prepare explicit storefront publish"));
+  details.append(make("summary", "primary-button", "Choose collection & publish (auto 50% profit)"));
   const form = make("form", "admin-edit-form");
-  const slug = `${slugify(rec.title)}-${slugify(rec.cj_product_id).slice(-18)}`.replace(/-+/g, "-").slice(0, 180);
-  for (const [name, label, type, initial] of [["slug", "Storefront URL slug", "text", slug], ["price", "Retail price (USD)", "number", rec.suggested_retail_price || ""]]) {
-    const wrap = make("label", "admin-field");
-    wrap.append(make("span", "", label));
-    const input = make("input"); input.type = type; input.name = name; input.value = initial;
-    if (type === "number") { input.min = "0.01"; input.step = "0.01"; }
-    wrap.append(input); form.append(wrap);
-  }
 
   const collectionGroup = make("fieldset", "publish-collection-fieldset");
-  collectionGroup.append(make("legend", "", "Choose the actual COKITOMI storefront collection(s)"));
+  collectionGroup.append(make("legend", "", "1. Choose where this product is heading (COKITOMI collection(s))"));
   const collectionHelp = make("p", "admin-notice", "A product can appear in multiple collections. Suggested matches are preselected for review. Best Sellers is never selected automatically; use it only when popularity or sales evidence supports the label.");
   collectionGroup.append(collectionHelp);
   const suggested = new Set(suggestedStorefrontCollections(rec));
@@ -376,8 +379,41 @@ function makePublishForm(rec, api, refresh) {
   }
   form.append(collectionGroup);
 
+  const hasVerifiedAutoPrice = Boolean(
+    rec.supplier_data?.price_verified
+    && rec.shipping_cost != null
+    && Number(rec.suggested_retail_price) > 0,
+  );
+  const pricingSummary = make(
+    "p",
+    "admin-notice",
+    hasVerifiedAutoPrice
+      ? `Automatic 50% profit retail price: ${money(rec.suggested_retail_price)} (Landed cost ${money(rec.estimated_landed_cost)} · Est. profit ${money(rec.estimated_profit)} after 3% payment fee). Leave custom price blank to apply automatically.`
+      : "Automatic 50% profit retail price will be calculated live from AliExpress US shipping when you click Publish (no manual calculation needed).",
+  );
+  form.append(pricingSummary);
+
+  const slug = `${slugify(rec.title)}-${slugify(rec.cj_product_id).slice(-18)}`.replace(/-+/g, "-").slice(0, 180);
+  const slugWrap = make("label", "admin-field");
+  slugWrap.append(make("span", "", "Storefront URL slug"));
+  const slugInput = make("input"); slugInput.type = "text"; slugInput.name = "slug"; slugInput.value = slug;
+  slugWrap.append(slugInput); form.append(slugWrap);
+
+  const priceWrap = make("label", "admin-field");
+  priceWrap.append(make("span", "", "Optional custom retail price override (USD — leave blank for automatic 50% profit)"));
+  const priceInput = make("input");
+  priceInput.type = "number";
+  priceInput.name = "price";
+  priceInput.min = "0.01";
+  priceInput.step = "0.01";
+  priceInput.value = "";
+  priceInput.placeholder = hasVerifiedAutoPrice
+    ? `Auto 50% profit: ${Number(rec.suggested_retail_price).toFixed(2)}`
+    : "Automatic 50% profit from live US shipping";
+  priceWrap.append(priceInput); form.append(priceWrap);
+
   const feedback = make("p", "admin-notice"); feedback.setAttribute("role", "status");
-  const publish = make("button", "primary-button", "Publish approved product now"); publish.type = "submit";
+  const publish = make("button", "primary-button", "Publish with automatic 50% profit"); publish.type = "submit";
   form.append(publish, feedback);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -387,17 +423,22 @@ function makePublishForm(rec, api, refresh) {
       feedback.textContent = "Choose at least one storefront collection before publishing.";
       return;
     }
-    publish.disabled = true; feedback.textContent = "Publishing the approved record…";
+    const rawPrice = String(data.get("price") ?? "").trim();
+    const payload = {
+      slug: String(data.get("slug")).trim(),
+      collection_ids: collectionIds,
+    };
+    if (rawPrice !== "") {
+      payload.price = Number(rawPrice);
+    }
+    publish.disabled = true; feedback.textContent = "Computing 50% profit price & publishing to storefront…";
     try {
-      await api(`/api/admin/recommendations/${encodeURIComponent(rec.id)}/publish`, {
+      const result = await api(`/api/admin/recommendations/${encodeURIComponent(rec.id)}/publish`, {
         method: "POST",
-        body: JSON.stringify({
-          slug: String(data.get("slug")).trim(),
-          price: Number(data.get("price")),
-          collection_ids: collectionIds,
-        }),
+        body: JSON.stringify(payload),
       });
-      feedback.textContent = "Published to the selected COKITOMI storefront collection(s).";
+      const applied = result?.applied_price ?? result?.product?.price;
+      feedback.textContent = `Published${applied != null ? ` at ${money(applied)}` : ""} to the selected COKITOMI storefront collection(s).`;
       await refresh();
     } catch (error) {
       feedback.textContent = error.message;

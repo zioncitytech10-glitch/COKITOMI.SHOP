@@ -990,26 +990,78 @@ const server = createServer(async (req, res) => {
         /^\/api\/admin\/recommendations\/([0-9a-f-]{36})$/i,
       );
 
+      const refreshPricingMatch = url.pathname.match(
+        /^\/api\/admin\/recommendations\/([0-9a-f-]{36})\/refresh-pricing$/i,
+      );
+
+      if (req.method === "POST" && refreshPricingMatch) {
+        const rec = await supabase.getRecommendationById(refreshPricingMatch[1]);
+        if (!rec) return send(res, 404, { error: "Recommendation not found" });
+        const isAe = rec.supplier === "AliExpress"
+          || rec.supplier_data?.supplier === "AliExpress"
+          || String(rec.cj_product_id || "").startsWith("ae:");
+        if (!isAe) {
+          return send(res, 400, { error: "Live US pricing refresh is currently supported for AliExpress recommendations" });
+        }
+        if (!aliexpress.isConfigured()) {
+          return send(res, 503, { error: "AliExpress supplier integration is not configured" });
+        }
+        const updated = await aliexpressDiscovery.refreshRecommendationPricing(rec);
+        return send(res, 200, { recommendation: updated });
+      }
+
       const publishMatch = url.pathname.match(
         /^\/api\/admin\/recommendations\/([0-9a-f-]{36})\/publish$/i,
       );
 
-      // Publish an approved CJ recommendation
+      // Publish an approved supplier recommendation (auto-computing 50% net-margin price if omitted)
       if (req.method === "POST" && publishMatch) {
         const input = validatePublishRequest(
           await readJson(req),
         );
 
+        let effectivePrice = input.price;
+        const pricingMode = effectivePrice === null ? "auto_50_percent_margin" : "manual_override";
+
+        if (effectivePrice === null) {
+          let rec = await supabase.getRecommendationById(publishMatch[1]);
+          if (!rec) {
+            return send(res, 404, { error: "Recommendation not found" });
+          }
+          const hasVerifiedPrice = (row) => (
+            row?.supplier_data?.price_verified === true
+            && row?.shipping_cost !== null
+            && row?.shipping_cost !== undefined
+            && Number(row?.suggested_retail_price) > 0
+          );
+          if (!hasVerifiedPrice(rec)) {
+            const isAe = rec.supplier === "AliExpress"
+              || rec.supplier_data?.supplier === "AliExpress"
+              || String(rec.cj_product_id || "").startsWith("ae:");
+            if (isAe && aliexpress.isConfigured()) {
+              rec = await aliexpressDiscovery.refreshRecommendationPricing(rec);
+            }
+          }
+          if (!hasVerifiedPrice(rec)) {
+            return send(res, 409, {
+              error: "Could not verify live US shipping and supplier cost automatically to compute the 50% profit price. Try refreshing pricing or enter a manual retail price override.",
+            });
+          }
+          effectivePrice = Number(Number(rec.suggested_retail_price).toFixed(2));
+        }
+
         try {
           const product = await supabase.publishRecommendation(
             publishMatch[1],
-            input,
+            { ...input, price: effectivePrice },
           );
 
           return product
             ? send(res, 200, {
                 product,
                 published: true,
+                pricing_mode: pricingMode,
+                applied_price: effectivePrice,
               })
             : send(res, 404, {
                 error: "Recommendation not found",

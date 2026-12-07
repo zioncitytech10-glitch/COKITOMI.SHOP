@@ -2,6 +2,14 @@
   if (window.__cokitomiStorefrontInitialized) return;
   window.__cokitomiStorefrontInitialized = true;
 
+  const demoProductsBySlug = new Map(
+    (window.COKITOMI_PRODUCTS || []).map(product => [product.slug, {
+      ...product,
+      additionalImages: [...(product.additionalImages || [])],
+      collections: [...(product.collections || [])],
+      specifications: [...(product.specifications || [])]
+    }])
+  );
   const products = (window.COKITOMI_PRODUCTS || []).map(product => ({
     ...product,
     additionalImages: [...(product.additionalImages || [])],
@@ -141,11 +149,9 @@
 
   function collectionCard(collection) {
     const matching = products.filter(product => product.collections.includes(collection.id));
-    const liveCount = matching.filter(product => product.catalogueSource === "supabase").length;
-    const demoCount = matching.length - liveCount;
-    const countLabel = liveCount
-      ? `${liveCount} live listing${liveCount === 1 ? "" : "s"}${demoCount ? ` · ${demoCount} demo` : ""}`
-      : demoCount ? `${demoCount} demo listing${demoCount === 1 ? "" : "s"}` : "New collection";
+    const countLabel = matching.length
+      ? `${matching.length} product${matching.length === 1 ? "" : "s"}`
+      : "Coming soon";
     return `<article class="collection-card">
       <a class="collection-image" href="shop.html?collection=${encodeURIComponent(collection.id)}" aria-label="Browse ${collection.name}">
         <img src="${collection.image}" alt="${collection.name}" loading="lazy">
@@ -168,9 +174,22 @@
 
   function initHome() {
     const featured = document.getElementById("featuredProducts");
-    if (featured) renderProducts("featuredProducts", products.filter(product => product.isBestseller || product.isNew).concat(products.filter(product => !product.isBestseller && !product.isNew)).slice(0, 4));
+    if (featured) {
+      const featuredList = products
+        .filter(product => product.isBestseller || product.isNew)
+        .concat(products.filter(product => !product.isBestseller && !product.isNew))
+        .slice(0, 4);
+      renderProducts("featuredProducts", featuredList);
+      const featuredSection = featured.closest(".section");
+      if (featuredSection) featuredSection.hidden = featuredList.length === 0;
+    }
     const bestsellers = document.getElementById("bestsellerProducts");
-    if (bestsellers) renderProducts("bestsellerProducts", products.filter(product => product.isBestseller));
+    if (bestsellers) {
+      const bestsellersList = products.filter(product => product.isBestseller);
+      renderProducts("bestsellerProducts", bestsellersList);
+      const bestSection = bestsellers.closest(".home-best");
+      if (bestSection) bestSection.hidden = bestsellersList.length === 0;
+    }
     const featuredCollections = document.getElementById("featuredCollections");
     if (featuredCollections) featuredCollections.innerHTML = collections.slice(0, 4).map(collectionCard).join("");
   }
@@ -219,7 +238,7 @@
     const productId = document.body.dataset.productId || new URLSearchParams(window.location.search).get("id");
     const product = getProduct(productId);
     if (!product) {
-      target.innerHTML = `<div class="catalogue-empty"><h2>We couldn’t find that teddy.</h2><p>Choose a demo product from the catalogue to see its details.</p><a class="button button-dark" href="shop.html">Shop all products</a></div>`;
+      target.innerHTML = `<div class="catalogue-empty"><h2>We couldn’t find that product.</h2><p>This product may have been removed. Browse our available catalogue to find your gift.</p><a class="button button-dark" href="shop.html">Shop all products</a></div>`;
       return;
     }
     const images = [...new Set([product.image, ...(product.additionalImages || [])])].map(safeCatalogueImage).filter(Boolean);
@@ -348,76 +367,80 @@
     renderCart();
   }
 
+  function pruneUnavailableCartItems() {
+    const nextCart = [];
+    let changed = false;
+    for (const item of cart) {
+      const match = products.find(product =>
+        product.id === Number(item.id)
+        || product.databaseId === Number(item.dbId)
+        || product.databaseId === Number(item.id)
+      );
+      if (!match) {
+        changed = true;
+        continue;
+      }
+      const nextId = match.id;
+      const nextDbId = match.databaseId || match.id;
+      if (nextId !== item.id || nextDbId !== item.dbId) changed = true;
+      nextCart.push({ id: nextId, dbId: nextDbId, qty: item.qty });
+    }
+    if (changed) {
+      cart = nextCart;
+      try { localStorage.setItem("cokitomi-cart", JSON.stringify(cart)); } catch { /* local cart remains in memory */ }
+    }
+  }
+
   function applySupabaseProducts(rows) {
-    if (!Array.isArray(rows)) return 0;
-    let matched = 0;
-    rows.forEach(row => {
+    if (!Array.isArray(rows)) return false;
+    const liveProducts = [];
+    const seenIds = new Set();
+    rows.forEach((row, index) => {
       if (!row || row.is_active !== true || typeof row.slug !== "string") return;
       if (String(row.currency || "USD").trim().toUpperCase() !== "USD") return;
       const databaseId = Number(row.id);
+      if (!Number.isSafeInteger(databaseId) || databaseId < 1 || seenIds.has(databaseId)) return;
+      const demoMeta = demoProductsBySlug.get(row.slug);
       const rowCollections = Array.isArray(row.collection_ids)
         ? row.collection_ids.filter(value => typeof value === "string")
         : [];
-      let product = products.find(item => item.slug === row.slug);
-      let isNewDbProduct = false;
-      if (!product) {
-        if (!Number.isSafeInteger(databaseId) || databaseId < 1) return;
-        const runtimeId = products.some(item => item.id === databaseId)
-          ? 1000000000 + databaseId
-          : databaseId;
-        if (!Number.isSafeInteger(runtimeId) || products.some(item => item.id === runtimeId)) return;
-        isNewDbProduct = true;
-        product = {
-          id: runtimeId,
-          slug: row.slug,
-          name: typeof row.name === "string" ? row.name.trim() : "",
-          price: Number(row.price),
-          description: typeof row.description === "string" ? row.description.trim() : "",
-          detailDescription: typeof row.detail_description === "string" ? row.detail_description.trim() : "",
-          image: safeCatalogueImage(row.image_url),
-          additionalImages: [],
-          specifications: [],
-          collections: rowCollections,
-          isBestseller: rowCollections.includes("best-sellers"),
-          isNew: true,
-          newestRank: products.length + 1,
-          catalogueSource: "supabase",
-          databaseId,
-          stockQuantity: row.stock_quantity,
-        };
-        if (!product.name || !product.image || !Number.isFinite(product.price) || product.price < 0) return;
-        products.push(product);
-      } else if (Number.isSafeInteger(databaseId) && databaseId > 0) {
-        product.databaseId = databaseId;
-        product.catalogueSource = "supabase";
-      }
-
-      const name = typeof row.name === "string" ? row.name.trim() : "";
-      const description = typeof row.description === "string" ? row.description.trim() : "";
-      const detailDescription = typeof row.detail_description === "string" ? row.detail_description.trim() : "";
+      const primaryImage = safeCatalogueImage(row.image_url) || safeCatalogueImage(demoMeta?.image || "");
+      const name = typeof row.name === "string" && row.name.trim() ? row.name.trim() : (demoMeta?.name || "");
       const price = Number(row.price);
-      if (name) product.name = name;
-      if (description) product.description = description;
-      if (detailDescription) product.detailDescription = detailDescription;
-      if (Number.isFinite(price) && price >= 0) product.price = price;
-
-      const databaseImages = [row.image_url, ...(Array.isArray(row.gallery_urls) ? row.gallery_urls : [])]
+      if (!name || !primaryImage || !Number.isFinite(price) || price < 0) return;
+      const gallery = [primaryImage, ...(Array.isArray(row.gallery_urls) ? row.gallery_urls : []), ...(demoMeta?.additionalImages || [])]
         .map(safeCatalogueImage)
-        .filter(image => image && image !== product.image);
-      product.additionalImages = [...new Set([...(product.additionalImages || []), ...databaseImages])];
-      if (!isNewDbProduct && product.catalogueSource === "supabase") {
-        if (rowCollections.length > 0) product.collections = rowCollections;
-        if (rowCollections.includes("best-sellers")) product.isBestseller = true;
-        product.stockQuantity = row.stock_quantity;
-      }
-      matched += 1;
+        .filter((image, idx, arr) => image && image !== primaryImage && arr.indexOf(image) === idx);
+      seenIds.add(databaseId);
+      liveProducts.push({
+        id: databaseId,
+        databaseId,
+        slug: row.slug,
+        name,
+        price,
+        description: typeof row.description === "string" && row.description.trim() ? row.description.trim() : (demoMeta?.description || ""),
+        detailDescription: typeof row.detail_description === "string" && row.detail_description.trim() ? row.detail_description.trim() : (demoMeta?.detailDescription || ""),
+        image: primaryImage,
+        additionalImages: gallery,
+        specifications: demoMeta?.specifications ? [...demoMeta.specifications] : [],
+        collections: rowCollections.length ? rowCollections : (demoMeta?.collections ? [...demoMeta.collections] : []),
+        isBestseller: rowCollections.includes("best-sellers"),
+        isNew: true,
+        cardLabel: demoMeta?.cardLabel || "",
+        newestRank: index + 1,
+        catalogueSource: "supabase",
+        stockQuantity: row.stock_quantity,
+      });
     });
-    return matched;
+
+    products.length = 0;
+    products.push(...liveProducts);
+    pruneUnavailableCartItems();
+    return true;
   }
 
   function refreshCatalogueFromSupabase(rows) {
-    const matched = applySupabaseProducts(rows);
-    if (!matched) return;
+    if (!applySupabaseProducts(rows)) return;
     initHome();
     initCollections();
     window.COKITOMI_REFRESH_SHOP?.();

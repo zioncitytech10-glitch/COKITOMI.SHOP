@@ -336,6 +336,42 @@ export class SupabaseService {
     return this.#db(`product_recommendations?${params}`);
   }
 
+  async getRecommendationById(id) {
+    validateUuid(id, "recommendation");
+    const params = new URLSearchParams({
+      select: "*",
+      id: `eq.${id}`,
+      limit: "1",
+    });
+    const rows = await this.#db(`product_recommendations?${params}`);
+    return rows[0] || null;
+  }
+
+  async updateRecommendationPricing(id, patch) {
+    validateUuid(id, "recommendation");
+    const NON_NULL_ESTIMATE_COLS = [
+      "suggested_retail_price",
+      "estimated_landed_cost",
+      "estimated_profit",
+      "estimated_margin",
+    ];
+    const body = { ...patch };
+    for (const col of NON_NULL_ESTIMATE_COLS) {
+      if (Object.hasOwn(body, col) && body[col] === null) {
+        body[col] = 0;
+      }
+    }
+    const params = new URLSearchParams({
+      id: `eq.${id}`,
+      select: "*",
+    });
+    const rows = await this.#db(`product_recommendations?${params}`, {
+      method: "PATCH",
+      body,
+    });
+    return rows[0] || null;
+  }
+
   async updateRecommendation(id, status, reviewerId, notes) {
     return this.#db("rpc/review_product_recommendation", {
       method: "POST",
