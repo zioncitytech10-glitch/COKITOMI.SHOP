@@ -187,8 +187,9 @@ function unwrapFreightOptions(response, detail) {
       const freeShipping = opt?.free_shipping === true
         || String(opt?.free_shipping).toLowerCase() === "true"
         || /free\s*shipping/i.test(String(opt?.shipping_fee_format || ""));
-      const centVal = opt?.shipping_fee_cent !== undefined && opt?.shipping_fee_cent !== null && opt?.shipping_fee_cent !== ""
-        ? Number(opt.shipping_fee_cent)
+      const rawCent = opt?.shipping_fee_cent;
+      const centVal = rawCent !== undefined && rawCent !== null && String(rawCent).trim() !== ""
+        ? (String(rawCent).includes(".") ? Number(rawCent) : Number(rawCent) / 100)
         : null;
       const scalarShippingFee = (typeof opt?.shipping_fee === "string" || typeof opt?.shipping_fee === "number")
         ? opt.shipping_fee
@@ -196,7 +197,7 @@ function unwrapFreightOptions(response, detail) {
       const fee = freeShipping
         ? 0
         : parseMoney(first(
-          centVal !== null && Number.isFinite(centVal) ? centVal / 100 : null,
+          centVal !== null && Number.isFinite(centVal) ? centVal : null,
           opt?.shipping_fee?.amount,
           opt?.freight_amt?.amount,
           opt?.freight?.amount,

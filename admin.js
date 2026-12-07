@@ -1,8 +1,8 @@
-import { logoutAndRedirect } from "./admin-session.js?v=20261206-ui2";
-import { createAdminApi } from "./admin-api.js?v=20261206-ui2";
-import { renderProductsView } from "./admin-products.js?v=20261206-ui2";
-import { renderSupplierView } from "./admin-supplier.js?v=20261206-ui2";
-import { renderSecurityView } from "./admin-security.js?v=20261206-ui2";
+import { logoutAndRedirect } from "./admin-session.js?v=20261207-ui3";
+import { createAdminApi } from "./admin-api.js?v=20261207-ui3";
+import { renderProductsView } from "./admin-products.js?v=20261207-ui3";
+import { renderSupplierView } from "./admin-supplier.js?v=20261207-ui3";
+import { renderSecurityView } from "./admin-security.js?v=20261207-ui3";
 
 (() => {
   "use strict";

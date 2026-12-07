@@ -355,13 +355,18 @@
       if (!row || row.is_active !== true || typeof row.slug !== "string") return;
       if (String(row.currency || "USD").trim().toUpperCase() !== "USD") return;
       const databaseId = Number(row.id);
+      const rowCollections = Array.isArray(row.collection_ids)
+        ? row.collection_ids.filter(value => typeof value === "string")
+        : [];
       let product = products.find(item => item.slug === row.slug);
+      let isNewDbProduct = false;
       if (!product) {
         if (!Number.isSafeInteger(databaseId) || databaseId < 1) return;
         const runtimeId = products.some(item => item.id === databaseId)
           ? 1000000000 + databaseId
           : databaseId;
         if (!Number.isSafeInteger(runtimeId) || products.some(item => item.id === runtimeId)) return;
+        isNewDbProduct = true;
         product = {
           id: runtimeId,
           slug: row.slug,
@@ -372,9 +377,9 @@
           image: safeCatalogueImage(row.image_url),
           additionalImages: [],
           specifications: [],
-          collections: Array.isArray(row.collection_ids) ? row.collection_ids.filter(value => typeof value === "string") : [],
-          isBestseller: false,
-          isNew: false,
+          collections: rowCollections,
+          isBestseller: rowCollections.includes("best-sellers"),
+          isNew: true,
           newestRank: products.length + 1,
           catalogueSource: "supabase",
           databaseId,
@@ -400,8 +405,9 @@
         .map(safeCatalogueImage)
         .filter(image => image && image !== product.image);
       product.additionalImages = [...new Set([...(product.additionalImages || []), ...databaseImages])];
-      if (product.catalogueSource === "supabase") {
-        product.collections = Array.isArray(row.collection_ids) ? row.collection_ids.filter(value => typeof value === "string") : [];
+      if (!isNewDbProduct && product.catalogueSource === "supabase") {
+        if (rowCollections.length > 0) product.collections = rowCollections;
+        if (rowCollections.includes("best-sellers")) product.isBestseller = true;
         product.stockQuantity = row.stock_quantity;
       }
       matched += 1;

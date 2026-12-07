@@ -11,6 +11,7 @@ import {
 import { AliExpressDiscovery } from "../src/aliexpress-discovery.js";
 import { SupabaseService } from "../src/supabase.js";
 import { loadConfig } from "../src/config.js";
+import { validatePublishRequest } from "../src/product-management.js";
 
 function fakeClock(start = 1_765_000_000_000) {
   let now = start;
@@ -630,4 +631,91 @@ test("AliExpress freight query sends locale/en_US and parses nested result_data 
   assert.equal(savedRows[0].estimated_landed_cost, 12.5);
   // 12.5 / (1 - 0.5 - 0.03) = 26.60
   assert.equal(savedRows[0].suggested_retail_price, 26.6);
+});
+
+test("AliExpress discovery handles decimal shipping_fee_cent and validatePublishRequest accepts all 10 collections", async () => {
+  const clock = fakeClock();
+  const client = new AliExpressClient({
+    appKey: "563854",
+    appSecret: "secret_cent_test",
+    redirectUri: "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/aliexpress-callback.html",
+    nowImpl: clock.now,
+    sleepImpl: clock.sleep,
+    fetchImpl: async (_url, options) => {
+      const method = new URLSearchParams(options.body).get("method");
+      if (method === "aliexpress.ds.text.search") {
+        return Response.json({
+          aliexpress_ds_text_search_response: {
+            data: { products: [{ itemId: "100500889900", title: "Christmas Teddy Bear Plush Toy" }] },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.product.get") {
+        return Response.json({
+          aliexpress_ds_product_get_response: {
+            result: {
+              ae_item_base_info_dto: { subject: "Christmas Teddy Bear Plush Toy", detail: "Plush bear gift" },
+              ae_multimedia_info_dto: { image_urls: "https://ae01.alicdn.com/kf/Scent.jpg" },
+              ae_item_sku_info_dtos: [{ sku_id: "120000333444", offer_sale_price: "10.00", sku_available_stock: 25 }],
+            },
+          },
+        });
+      }
+      if (method === "aliexpress.ds.freight.query") {
+        return Response.json({
+          aliexpress_ds_freight_query_response: {
+            result: {
+              delivery_options: {
+                delivery_option_d_t_o: [
+                  {
+                    service_name: "AliExpress Standard Shipping",
+                    shipping_fee_cent: "3.50",
+                    estimated_delivery_time: "8-12",
+                  },
+                ],
+              },
+            },
+          },
+        });
+      }
+      throw new Error(`Unexpected method ${method}`);
+    },
+  });
+  client.tokenState = {
+    accessToken: "valid_tok",
+    refreshToken: "valid_ref",
+    accessExpiresAt: clock.now() + 3600_000,
+    refreshExpiresAt: clock.now() + 86400_000,
+  };
+
+  let savedRows = [];
+  const discovery = new AliExpressDiscovery({
+    aliexpress: client,
+    config: { maxUniqueCandidates: 1, maxProductDetailRequests: 1, targetMargin: 0.5, paymentFeeRate: 0.03 },
+    supabase: {
+      async saveRecommendations(rows) {
+        savedRows = rows;
+        return { total: rows.length, created: rows.length, refreshed: 0, refreshedByStatus: {} };
+      },
+    },
+  });
+
+  await discovery.research({ category: "teddy_bears", season: "christmas_2026" });
+  assert.equal(savedRows[0].shipping_cost, 3.5);
+  assert.equal(savedRows[0].estimated_landed_cost, 13.5);
+  // 13.5 / (1 - 0.5 - 0.03) = 28.72; profit = 28.72 - 13.5 - 28.72 * 0.03 = 14.36
+  assert.equal(savedRows[0].suggested_retail_price, 28.72);
+  assert.equal(savedRows[0].estimated_profit, 14.36);
+  assert.ok(Math.abs(savedRows[0].estimated_margin - 0.5) < 0.001);
+
+  const published = validatePublishRequest({
+    slug: "christmas-teddy-bear-test",
+    price: savedRows[0].suggested_retail_price,
+    collection_ids: ["christmas-gifts", "valentines-gifts", "rose-bouquets", "rose-teddy-bears", "best-sellers"],
+  });
+  assert.equal(published.collectionIds.length, 5);
+  assert.throws(
+    () => validatePublishRequest({ slug: "no-collections", price: 28.72, collection_ids: [] }),
+    { status: 400 },
+  );
 });

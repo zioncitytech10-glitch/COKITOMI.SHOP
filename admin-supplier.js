@@ -248,6 +248,7 @@ function renderRecommendation(rec, api, refresh) {
     `Inventory: ${value(rec.inventory)}${rec.supplier_data?.inventory_verified ? " (verified)" : " (unverified)"}`,
     `US inventory: ${value(rec.us_inventory)}`, `Reviews: ${rec.review_count ? `${rec.review_rating ?? "Rating unavailable"} / 5 · ${rec.review_count}` : "Unavailable"}`,
     `Estimated landed cost: ${rec.supplier_data?.price_verified && rec.shipping_cost != null ? money(rec.estimated_landed_cost) : "Missing / unverified"} · Estimated margin: ${rec.supplier_data?.price_verified && rec.shipping_cost != null && Number.isFinite(Number(rec.estimated_margin)) ? `${(Number(rec.estimated_margin) * 100).toFixed(1)}%` : "Unavailable"}`,
+    `Suggested retail (50% margin): ${rec.supplier_data?.price_verified && rec.shipping_cost != null && Number(rec.suggested_retail_price) > 0 ? money(rec.suggested_retail_price) : "Missing / unverified"} · Estimated profit (after 3% fee): ${rec.supplier_data?.price_verified && rec.shipping_cost != null && Number(rec.estimated_profit) > 0 ? money(rec.estimated_profit) : "Missing / unverified"}`,
   ]) stats.append(make("span", "", detail));
   card.append(stats);
   const variants = Array.isArray(rec.variant_data?.variants) ? rec.variant_data.variants : [];
