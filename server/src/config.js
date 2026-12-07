@@ -66,6 +66,9 @@ export function loadConfig(env = process.env) {
   const diagnosticBearerToken = cleanOptionalSecret(env.DIAGNOSTIC_BEARER_TOKEN);
   if (diagnosticBearerToken && diagnosticBearerToken.length < 32) throw new Error("DIAGNOSTIC_BEARER_TOKEN must be at least 32 characters");
 
+  const storefrontBaseUrl = cleanOptionalSecret(env.STOREFRONT_BASE_URL)
+    || (allowedOrigins[0] ? `${allowedOrigins[0]}/COKITOMI.SHOP` : "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP");
+
   return Object.freeze({
     cjApiKey: cleanOptionalSecret(env.CJ_API_KEY),
     cjBaseUrl: cjBaseUrl.toString().replace(/\/$/, ""),
@@ -78,8 +81,22 @@ export function loadConfig(env = process.env) {
     aliexpressOrderingEnabled: String(env.ALIEXPRESS_ORDERING_ENABLED || "false").toLowerCase() === "true",
     stripeSecretKey: cleanOptionalSecret(env.STRIPE_SECRET_KEY),
     stripeWebhookSecret: cleanOptionalSecret(env.STRIPE_WEBHOOK_SECRET),
-    storefrontBaseUrl: cleanOptionalSecret(env.STOREFRONT_BASE_URL)
-      || (allowedOrigins[0] ? `${allowedOrigins[0]}/COKITOMI.SHOP` : "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP"),
+    storefrontBaseUrl,
+    metaAppId: cleanOptionalSecret(env.META_APP_ID),
+    metaAppSecret: cleanOptionalSecret(env.META_APP_SECRET),
+    metaRedirectUri: cleanOptionalSecret(env.META_REDIRECT_URI) || `${storefrontBaseUrl.replace(/\/$/, "")}/marketing-callback.html?provider=meta`,
+    metaGraphVersion: cleanOptionalSecret(env.META_GRAPH_VERSION) || "v21.0",
+    metaPixelId: cleanOptionalSecret(env.META_PIXEL_ID),
+    metaCapiConfigured: Boolean(cleanOptionalSecret(env.META_PIXEL_ID) && cleanOptionalSecret(env.META_CAPI_ACCESS_TOKEN)),
+    metaAdsWriteEnabled: String(env.META_ADS_WRITE_ENABLED || "false").toLowerCase() === "true",
+    tiktokAppId: cleanOptionalSecret(env.TIKTOK_APP_ID),
+    tiktokAppSecret: cleanOptionalSecret(env.TIKTOK_APP_SECRET),
+    tiktokRedirectUri: cleanOptionalSecret(env.TIKTOK_REDIRECT_URI) || `${storefrontBaseUrl.replace(/\/$/, "")}/marketing-callback.html?provider=tiktok`,
+    tiktokPixelId: cleanOptionalSecret(env.TIKTOK_PIXEL_ID),
+    tiktokEventsApiConfigured: Boolean(cleanOptionalSecret(env.TIKTOK_PIXEL_ID) && cleanOptionalSecret(env.TIKTOK_EVENTS_ACCESS_TOKEN)),
+    tiktokAdsWriteEnabled: String(env.TIKTOK_ADS_WRITE_ENABLED || "false").toLowerCase() === "true",
+    analyticsProvider: cleanOptionalSecret(env.ANALYTICS_PROVIDER),
+    analyticsConfigured: Boolean(cleanOptionalSecret(env.ANALYTICS_PROPERTY_ID) || cleanOptionalSecret(env.GA4_PROPERTY_ID)),
     supabaseUrl: supabaseUrl.toString().replace(/\/$/, ""),
     supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY,
     supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,

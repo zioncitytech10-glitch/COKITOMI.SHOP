@@ -1,8 +1,12 @@
-import { logoutAndRedirect } from "./admin-session.js?v=20261207-ui5";
-import { createAdminApi } from "./admin-api.js?v=20261207-ui5";
-import { renderProductsView } from "./admin-products.js?v=20261207-ui5";
-import { renderSupplierView } from "./admin-supplier.js?v=20261207-ui5";
-import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
+import { logoutAndRedirect } from "./admin-session.js?v=20261207-ui6";
+import { createAdminApi } from "./admin-api.js?v=20261207-ui6";
+import { renderProductsView } from "./admin-products.js?v=20261207-ui6";
+import { renderSupplierView } from "./admin-supplier.js?v=20261207-ui6";
+import { renderSecurityView } from "./admin-security.js?v=20261207-ui6";
+import { renderMarketingView } from "./admin-marketing.js?v=20261207-ui6";
+import { renderAnalyticsView } from "./admin-analytics.js?v=20261207-ui6";
+import { renderFinanceView } from "./admin-finance.js?v=20261207-ui6";
+import { renderDiscountsView } from "./admin-discounts.js?v=20261207-ui6";
 
 (() => {
   "use strict";
@@ -194,63 +198,23 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
     const heading = createElement(
       "h2",
       "section-title",
-      "Current business data"
+      "Business Overview"
     );
 
     const intro = createElement(
       "p",
       "section-copy",
-      "Counts are read from the existing Supabase tables. Unavailable means the backend could not verify that data source."
+      "Verified figures read directly from Supabase. Unpaid orders are excluded from revenue and AOV; unavailable metrics are shown explicitly."
     );
 
     const grid = createElement("div", "metric-grid");
-
-    addMetric(
-      grid,
-      "Catalogue products",
-      countLabel(overview.catalogue?.total),
-      "All rows currently available to the backend",
-      overview.catalogue?.total?.status !== "available"
-    );
-
-    addMetric(
-      grid,
-      "Active products",
-      countLabel(overview.catalogue?.active),
-      "Products marked active in Supabase",
-      overview.catalogue?.active?.status !== "available"
-    );
-
-    addMetric(
-      grid,
-      "Orders",
-      countLabel(overview.orders?.total),
-      "Existing order records",
-      overview.orders?.total?.status !== "available"
-    );
-
-    addMetric(
-      grid,
-      "Customer profiles",
-      countLabel(overview.customers?.total),
-      "Existing customer profile records",
-      overview.customers?.total?.status !== "available"
-    );
-
-    addMetric(
-      grid,
-      "Pending CJ recommendations",
-      countLabel(overview.recommendations?.pending),
-      "Private recommendations awaiting review",
-      overview.recommendations?.pending?.status !== "available"
-    );
 
     const revenueAvailable =
       overview.revenue?.status === "available" &&
       Number.isFinite(Number(overview.revenue.value));
     addMetric(
       grid,
-      "Revenue",
+      "Total revenue",
       revenueAvailable
         ? formatMoney(overview.revenue.value, overview.revenue.currency || "USD")
         : "Unavailable",
@@ -260,28 +224,179 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
       !revenueAvailable
     );
 
-    const banner = createElement("section", "status-banner");
-
-    const bannerTitle = createElement(
-      "h2",
-      "",
-      "Business dashboard"
-    );
-
-    const bannerText = createElement(
-      "p",
-      "",
-      "Manage products, inspect customer orders, review customer profiles and research CJ supplier products from this dashboard."
-    );
-
-    banner.append(bannerTitle, bannerText);
-
-    overviewContent.append(
-      heading,
-      intro,
+    const aovAvailable =
+      overview.averageOrderValue?.status === "available" &&
+      Number.isFinite(Number(overview.averageOrderValue.value));
+    addMetric(
       grid,
-      banner
+      "Average order value",
+      aovAvailable
+        ? formatMoney(overview.averageOrderValue.value, overview.averageOrderValue.currency || "USD")
+        : "Unavailable",
+      aovAvailable
+        ? "Average across verified paid orders"
+        : (overview.averageOrderValue?.reason || "Requires verified paid orders."),
+      overview.averageOrderValue?.status === "unavailable"
     );
+
+    addMetric(
+      grid,
+      "Total orders",
+      countLabel(overview.orders?.total),
+      "All order records in Supabase",
+      overview.orders?.total?.status !== "available"
+    );
+
+    addMetric(
+      grid,
+      "Total customers",
+      countLabel(overview.customers?.total),
+      "Registered customer profiles",
+      overview.customers?.total?.status !== "available"
+    );
+
+    addMetric(
+      grid,
+      "Total / Active products",
+      `${countLabel(overview.catalogue?.total)} / ${countLabel(overview.catalogue?.active)}`,
+      "Catalogue rows / live on storefront",
+      overview.catalogue?.total?.status !== "available"
+    );
+
+    addMetric(
+      grid,
+      "Pending orders",
+      countLabel(overview.orderBreakdown?.pending),
+      "Pending or payment processing",
+      overview.orderBreakdown?.pending?.status !== "available"
+    );
+
+    addMetric(
+      grid,
+      "Completed orders",
+      countLabel(overview.orderBreakdown?.completed),
+      "Paid, processing, shipped or delivered",
+      overview.orderBreakdown?.completed?.status !== "available"
+    );
+
+    addMetric(
+      grid,
+      "Cancelled / Refunded",
+      countLabel(overview.orderBreakdown?.cancelledRefunded),
+      "Cancelled or refunded orders",
+      overview.orderBreakdown?.cancelledRefunded?.status !== "available"
+    );
+
+    overviewContent.append(heading, intro, grid);
+
+    // Sales Analytics (Daily / Weekly / Monthly / Yearly)
+    const salesCard = createElement("section", "admin-record admin-record-spaced");
+    salesCard.append(createElement("h3", "", "Sales Analytics (Daily / Weekly / Monthly / Yearly)"));
+    const periodBar = createElement("div", "admin-filter-pills");
+    const trendHost = createElement("div", "");
+    let activePeriod = "daily";
+
+    const drawSales = () => {
+      trendHost.replaceChildren();
+      const trends = overview.salesTrends;
+      if (!trends || trends.status !== "available") {
+        trendHost.append(createElement("p", "notice is-warning", trends?.reason || "Verified sales analytics require active payment processing."));
+        return;
+      }
+      const rows = trends[activePeriod] || [];
+      if (!rows.length) {
+        trendHost.append(createElement("p", "muted", "No verified paid orders recorded in this timeframe yet."));
+        return;
+      }
+      const { wrapper, tbody } = createTable(["Period", "Paid Orders", "Verified Revenue"]);
+      rows.forEach((r) => {
+        const tr = createElement("tr");
+        tr.append(
+          createElement("td", "", r.period),
+          createElement("td", "", formatNumber(r.orders)),
+          createElement("td", "", formatMoney(r.revenue, "USD")),
+        );
+        tbody.append(tr);
+      });
+      trendHost.append(wrapper);
+    };
+
+    for (const [key, label] of [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["yearly", "Yearly"]]) {
+      const btn = createElement("button", `quiet-button${key === activePeriod ? " is-selected-pill" : ""}`, label);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        activePeriod = key;
+        periodBar.querySelectorAll("button").forEach((b) => b.classList.remove("is-selected-pill"));
+        btn.classList.add("is-selected-pill");
+        drawSales();
+      });
+      periodBar.append(btn);
+    }
+    salesCard.append(periodBar, trendHost);
+    drawSales();
+    overviewContent.append(salesCard);
+
+    // Best-Selling Products & Low-Stock Alerts
+    const twoCol = createElement("div", "two-col-grid admin-record-spaced");
+
+    const bestCard = createElement("section", "admin-record");
+    bestCard.append(createElement("h3", "", "Best-Selling Products"));
+    const best = overview.bestSellingProducts || [];
+    if (!best.length) {
+      bestCard.append(createElement("p", "muted", "No verified paid product sales recorded yet."));
+    } else {
+      const { wrapper, tbody } = createTable(["Product", "Units Sold", "Verified Revenue"]);
+      best.forEach((b) => {
+        const tr = createElement("tr");
+        tr.append(
+          createElement("td", "", b.product_name),
+          createElement("td", "", formatNumber(b.units_sold)),
+          createElement("td", "", formatMoney(b.revenue, "USD")),
+        );
+        tbody.append(tr);
+      });
+      bestCard.append(wrapper);
+    }
+
+    const stockCard = createElement("section", "admin-record");
+    stockCard.append(createElement("h3", "", "Low-Stock & Out-of-Stock Alerts"));
+    const alerts = overview.inventoryAlerts;
+    const alertRows = [
+      ...(alerts?.outOfStock || []).map((p) => ({ ...p, alert: "Out of stock (0)" })),
+      ...(alerts?.lowStock || []).map((p) => ({ ...p, alert: `Low stock (${p.stock_quantity})` })),
+    ];
+    if (!alerts) {
+      stockCard.append(createElement("p", "muted", "Loading inventory alerts…"));
+    } else if (!alertRows.length) {
+      stockCard.append(createElement("p", "muted", `No active low-stock (<= ${alerts.lowStockThreshold}) or out-of-stock alerts. Unverified stock items: ${alerts.counts?.unverifiedStock ?? 0}.`));
+    } else {
+      const { wrapper, tbody } = createTable(["Product", "Stock Alert", "Status"]);
+      alertRows.forEach((p) => {
+        const tr = createElement("tr");
+        tr.append(
+          createElement("td", "", p.name),
+          createElement("td", "", p.alert),
+          createElement("td", "", p.is_active ? "Active" : "Inactive"),
+        );
+        tbody.append(tr);
+      });
+      stockCard.append(wrapper);
+    }
+
+    twoCol.append(bestCard, stockCard);
+    overviewContent.append(twoCol);
+  }
+
+  async function refreshBusinessOverview() {
+    if (!adminApi) return;
+    setPageLoading("Loading verified business overview…");
+    try {
+      const res = await adminApi("/api/admin/business-overview");
+      if (res?.overview) renderOverview(res.overview);
+      else if (overviewData) renderOverview(overviewData);
+    } catch {
+      if (overviewData) renderOverview(overviewData);
+    }
   }
 
 
@@ -377,6 +492,7 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
     dashboardView.hidden = false;
 
     showMessage("");
+    void refreshBusinessOverview();
   }
 
   if (
@@ -788,18 +904,25 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
           )
         );
 
+        const paymentStatus = order.status === "refunded"
+          ? "Refunded"
+          : order.payment_reference
+            ? `Paid (${order.payment_provider || "verified"})`
+            : "Unpaid / Pending payment";
+
         const fields = [
           ["Order ID", order.id],
           ["Order number", order.order_number],
           ["Customer email", order.email],
           ["Customer name", order.shipping_name],
-          ["Status", order.status],
+          ["Order / Fulfilment status", order.status],
+          ["Payment status", paymentStatus],
           ["Currency", order.currency],
           ["Subtotal", formatMoney(order.subtotal, order.currency)],
           ["Shipping", formatMoney(order.shipping_total, order.currency)],
           ["Tax", formatMoney(order.tax_total, order.currency)],
           ["Total", formatMoney(order.total, order.currency)],
-          ["Payment provider", order.payment_provider],
+          ["Payment reference", order.payment_reference],
           ["FraudMonitor status", `${displayValue(order.fraud_decision)} (score ${order.fraud_score ?? 0})`],
           ["Supplier order ID", order.supplier_order_id],
           ["Created", formatDate(order.created_at)],
@@ -817,6 +940,40 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
         });
 
         panel.append(list);
+
+        if (Array.isArray(order.items) && order.items.length) {
+          panel.append(createElement("h3", "", "Purchased line items"));
+          const { wrapper: itemsWrap, tbody: itemsBody } = createTable(["Product", "Variant", "Qty", "Unit Price", "Line Total"]);
+          order.items.forEach((item) => {
+            const tr = createElement("tr");
+            tr.append(
+              createElement("td", "", displayValue(item.product_name)),
+              createElement("td", "", displayValue(item.variant_id || "Standard")),
+              createElement("td", "", formatNumber(item.quantity)),
+              createElement("td", "", formatMoney(item.unit_price, order.currency)),
+              createElement("td", "", formatMoney(item.line_total, order.currency)),
+            );
+            itemsBody.append(tr);
+          });
+          panel.append(itemsWrap);
+        }
+
+        if (Array.isArray(order.payment_events) && order.payment_events.length) {
+          panel.append(createElement("h3", "", "Payment event history"));
+          const { wrapper: peWrap, tbody: peBody } = createTable(["Provider", "Event", "Status", "Amount", "Timestamp"]);
+          order.payment_events.forEach((pe) => {
+            const tr = createElement("tr");
+            tr.append(
+              createElement("td", "", displayValue(pe.provider)),
+              createElement("td", "", displayValue(pe.event_type)),
+              createElement("td", "", displayValue(pe.status)),
+              createElement("td", "", pe.amount != null ? formatMoney(pe.amount, pe.currency || order.currency) : "—"),
+              createElement("td", "", formatDate(pe.created_at)),
+            );
+            peBody.append(tr);
+          });
+          panel.append(peWrap);
+        }
 
         if (order.shipping_address) {
           const address = createElement("section");
@@ -1138,9 +1295,12 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
 
         const fields = [
           ["Customer ID", customer.id],
+          ["Account status", displayValue(customer.account_status || "active")],
           ["Full name", customer.full_name],
           ["Phone", customer.phone],
           ["Email", customer.email],
+          ["Verified total spent", customer.total_spent != null ? formatMoney(customer.total_spent, "USD") : "Unavailable"],
+          ["Total orders", customer.order_count != null ? formatNumber(customer.order_count) : "Unavailable"],
           ["Joined", formatDate(customer.created_at)],
         ];
 
@@ -1253,12 +1413,16 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
 
   async function showView(view) {
     const labels = {
-      overview: "Business overview",
+      overview: "Business Overview",
       products: "Products",
       orders: "Orders",
       customers: "Customers",
-      supplier: "Supplier research",
-      security: "Security & Discounts",
+      supplier: "Suppliers",
+      marketing: "Marketing",
+      analytics: "Analytics",
+      finance: "Finance",
+      discounts: "Discounts & Promotions",
+      security: "Security & Settings",
     };
 
     document.querySelectorAll("[data-view]").forEach((button) => {
@@ -1277,24 +1441,31 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
       labels[view] || labels.overview;
 
     if (view === "products") {
-      return renderProductsView(
-        overviewContent,
-        adminApi
-      );
+      return renderProductsView(overviewContent, adminApi);
     }
 
     if (view === "supplier") {
-      return renderSupplierView(
-        overviewContent,
-        adminApi
-      );
+      return renderSupplierView(overviewContent, adminApi);
+    }
+
+    if (view === "marketing") {
+      return renderMarketingView(overviewContent, adminApi);
+    }
+
+    if (view === "analytics") {
+      return renderAnalyticsView(overviewContent, adminApi);
+    }
+
+    if (view === "finance") {
+      return renderFinanceView(overviewContent, adminApi);
+    }
+
+    if (view === "discounts") {
+      return renderDiscountsView(overviewContent, adminApi);
     }
 
     if (view === "security") {
-      return renderSecurityView(
-        overviewContent,
-        adminApi
-      );
+      return renderSecurityView(overviewContent, adminApi);
     }
 
     if (view === "orders") {
@@ -1305,9 +1476,7 @@ import { renderSecurityView } from "./admin-security.js?v=20261207-ui5";
       return renderCustomersView();
     }
 
-    if (overviewData) {
-      renderOverview(overviewData);
-    }
+    return refreshBusinessOverview();
   }
 
   document.querySelectorAll("[data-view]").forEach((button) => {

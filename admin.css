@@ -1077,12 +1077,32 @@ textarea {
   accent-color: var(--accent-dark);
 }
 
+.two-col-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.quiet-button.is-selected-pill {
+  border-color: var(--accent-dark);
+  background: var(--accent-dark);
+  color: #ffffff;
+}
+
 /* --------------------------------------------------------------------------
    RESPONSIVE BREAKPOINTS (TABLET & MOBILE)
    -------------------------------------------------------------------------- */
 
 @media (max-width: 1050px) {
-  .metric-grid {
+  .metric-grid,
+  .two-col-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1191,7 +1211,8 @@ textarea {
   }
 
   .admin-edit-form,
-  .publish-collection-fieldset {
+  .publish-collection-fieldset,
+  .two-col-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

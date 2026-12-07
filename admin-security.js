@@ -7,141 +7,79 @@ const make = (tag, className = "", text) => {
 
 export async function renderSecurityView(host, api) {
   host.replaceChildren(
-    make("h2", "section-title", "COKITOMI Security Engine & Discounts"),
+    make("h2", "section-title", "Security & Settings"),
     make(
       "p",
       "section-copy",
-      "Manage PriceGuard promo codes and inspect real-time AccessGuard, FraudMonitor, PayGuard, and OrderGuard audit logs."
-    )
+      "Inspect the 5 COKITOMI Security Engine (CSE) modules, live platform integration readiness, and recent security audit logs. Secrets are never exposed to the browser.",
+    ),
   );
 
-  // 1. PriceGuard Discount Code Creator
-  const discountCard = make("section", "admin-record");
-  discountCard.append(make("h3", "", "PriceGuard Approved Discount Codes"));
+  const statusHost = make("div", "admin-product-list");
+  host.append(statusHost);
 
-  const form = make("form", "admin-edit-form");
-  const codeWrap = make("label", "admin-field");
-  codeWrap.append(make("span", "", "Promo Code (e.g. WELCOME10)"));
-  const codeInput = make("input");
-  codeInput.name = "code";
-  codeInput.required = true;
-  codeWrap.append(codeInput);
-
-  const typeWrap = make("label", "admin-field");
-  typeWrap.append(make("span", "", "Discount Type"));
-  const typeSelect = make("select");
-  typeSelect.name = "discount_type";
-  for (const [val, label] of [["percent", "Percentage (capped at 50%)"], ["fixed", "Fixed USD amount"]]) {
-    const opt = make("option", "", label);
-    opt.value = val;
-    typeSelect.append(opt);
-  }
-  typeWrap.append(typeSelect);
-
-  const valWrap = make("label", "admin-field");
-  valWrap.append(make("span", "", "Value"));
-  const valInput = make("input");
-  valInput.type = "number";
-  valInput.step = "0.01";
-  valInput.min = "0.01";
-  valInput.name = "discount_value";
-  valInput.required = true;
-  valWrap.append(valInput);
-
-  const minWrap = make("label", "admin-field");
-  minWrap.append(make("span", "", "Minimum Subtotal (USD)"));
-  const minInput = make("input");
-  minInput.type = "number";
-  minInput.step = "0.01";
-  minInput.min = "0";
-  minInput.value = "0";
-  minInput.name = "min_subtotal";
-  minWrap.append(minInput);
-
-  const createBtn = make("button", "primary-button", "Create Discount Code");
-  createBtn.type = "submit";
-  const discountNotice = make("p", "admin-notice");
-  discountNotice.setAttribute("role", "status");
-
-  form.append(codeWrap, typeWrap, valWrap, minWrap, createBtn, discountNotice);
-  discountCard.append(form);
-
-  const discountList = make("div", "admin-product-list");
-  discountCard.append(discountList);
-  host.append(discountCard);
-
-  async function loadDiscounts() {
-    discountList.replaceChildren(make("p", "muted", "Loading discount codes…"));
-    try {
-      const res = await api("/api/admin/discounts");
-      const rows = res?.discounts || [];
-      discountList.replaceChildren();
-      if (!rows.length) {
-        discountList.append(make("p", "muted", "No discount codes configured."));
-        return;
-      }
-      for (const d of rows) {
-        const row = make("div", "supplier-variant");
-        const label = d.discount_type === "percent" ? `${d.discount_value}% off` : `$${Number(d.discount_value).toFixed(2)} off`;
-        const info = make("div", "");
-        info.append(
-          make("strong", "", `${d.code} · ${label}`),
-          make("p", "record-meta", `Min subtotal: $${Number(d.min_subtotal || 0).toFixed(2)} · Uses: ${d.uses_count}${d.max_uses ? `/${d.max_uses}` : ""} · ${d.is_active ? "Active" : "Disabled"}`)
-        );
-        const toggle = make("button", "quiet-button", d.is_active ? "Disable" : "Enable");
-        toggle.type = "button";
-        toggle.addEventListener("click", async () => {
-          toggle.disabled = true;
-          try {
-            await api(`/api/admin/discounts/${d.id}`, {
-              method: "PATCH",
-              body: JSON.stringify({ is_active: !d.is_active }),
-            });
-            await loadDiscounts();
-          } catch (err) {
-            discountNotice.textContent = err.message;
-            toggle.disabled = false;
-          }
-        });
-        row.append(info, toggle);
-        discountList.append(row);
-      }
-    } catch (err) {
-      discountList.replaceChildren(make("p", "admin-notice", err.message));
-    }
-  }
-
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    createBtn.disabled = true;
-    discountNotice.textContent = "Creating…";
-    const fd = new FormData(form);
-    try {
-      await api("/api/admin/discounts", {
-        method: "POST",
-        body: JSON.stringify({
-          code: String(fd.get("code") || "").trim().toUpperCase(),
-          discount_type: String(fd.get("discount_type")),
-          discount_value: Number(fd.get("discount_value")),
-          min_subtotal: Number(fd.get("min_subtotal") || 0),
-        }),
-      });
-      form.reset();
-      discountNotice.textContent = "Discount code created.";
-      await loadDiscounts();
-    } catch (err) {
-      discountNotice.textContent = err.message;
-    } finally {
-      createBtn.disabled = false;
-    }
-  });
-
-  // 2. Security Audit Logs Viewer
   const logsCard = make("section", "admin-record admin-record-spaced");
   logsCard.append(make("h3", "", "Recent CSE Security Audit Logs"));
   const logsHost = make("div", "admin-product-list");
   logsCard.append(logsHost);
   host.append(logsCard);
+
+  async function loadStatus() {
+    statusHost.replaceChildren(make("p", "muted", "Loading security & integration status…"));
+    try {
+      const res = await api("/api/admin/settings/status");
+      statusHost.replaceChildren();
+
+      const cseCard = make("section", "admin-record");
+      cseCard.append(make("h3", "", "COKITOMI Security Engine (CSE)"));
+      const cseGrid = make("div", "admin-product-list");
+      const cseEntries = [
+        ["AccessGuard", res?.cse?.accessGuard],
+        ["PriceGuard", res?.cse?.priceGuard],
+        ["PayGuard", res?.cse?.payGuard],
+        ["OrderGuard", res?.cse?.orderGuard],
+        ["FraudMonitor", res?.cse?.fraudMonitor],
+      ];
+      for (const [name, info] of cseEntries) {
+        const row = make("div", "supplier-variant");
+        const copy = make("div", "");
+        copy.append(
+          make("strong", "", name),
+          make("p", "record-meta", info?.mode || "Unavailable"),
+        );
+        const badge = make("span", `status-badge ${info?.active ? "status-paid" : "status-pending"}`, info?.active ? "Active" : "Awaiting Config");
+        row.append(copy, badge);
+        cseGrid.append(row);
+      }
+      cseCard.append(cseGrid);
+
+      const intCard = make("section", "admin-record");
+      intCard.append(make("h3", "", "Platform Integrations & Environment Readiness"));
+      const intGrid = make("div", "admin-product-list");
+      const i = res?.integrations || {};
+      const rows = [
+        ["Supabase Database & Auth", "RLS enforced across all private tables", Boolean(i.supabase?.configured), "Connected"],
+        ["AliExpress Open Service", `Target margin: ${i.aliexpress?.targetMarginPercent ?? 50}% · Auto-ordering: ${i.aliexpress?.orderingEnabled ? "Enabled" : "Disabled (safe)"}`, Boolean(i.aliexpress?.connected), i.aliexpress?.connected ? "Connected" : i.aliexpress?.configured ? "OAuth Needed" : "Unconfigured"],
+        ["CJdropshipping (Legacy)", "Historical supplier research compatibility", Boolean(i.cjDropshipping?.configured), i.cjDropshipping?.configured ? "Configured" : "Not configured"],
+        ["Stripe Checkout & Webhooks", "Required for live customer payments & verified revenue", Boolean(i.stripe?.configured), i.stripe?.configured ? "Active" : "Awaiting Keys"],
+        ["Meta Marketing API", `Mode: ${i.meta?.readOnly === false ? "Read/Write" : "Read-only"}`, Boolean(i.meta?.connected), i.meta?.connected ? "Connected" : i.meta?.configured ? "Ready for OAuth" : "Awaiting App Keys"],
+        ["TikTok Marketing API", `Mode: ${i.tiktok?.readOnly === false ? "Read/Write" : "Read-only"}`, Boolean(i.tiktok?.connected), i.tiktok?.connected ? "Connected" : i.tiktok?.configured ? "Ready for OAuth" : "Awaiting App Keys"],
+        ["Website Traffic Analytics", i.webAnalytics?.provider ? `Provider: ${i.webAnalytics.provider}` : "No analytics provider connected", Boolean(i.webAnalytics?.configured), i.webAnalytics?.configured ? "Configured" : "Not configured"],
+      ];
+      for (const [title, desc, ok, stateLabel] of rows) {
+        const row = make("div", "supplier-variant");
+        const copy = make("div", "");
+        copy.append(make("strong", "", title), make("p", "record-meta", desc));
+        row.append(copy, make("span", `status-badge ${ok ? "status-paid" : "status-pending"}`, stateLabel));
+        intGrid.append(row);
+      }
+      intCard.append(intGrid);
+
+      statusHost.append(cseCard, intCard);
+    } catch (err) {
+      statusHost.replaceChildren(make("p", "admin-notice", err.message));
+    }
+  }
 
   async function loadLogs() {
     logsHost.replaceChildren(make("p", "muted", "Loading security logs…"));
@@ -158,7 +96,7 @@ export async function renderSecurityView(host, api) {
         const copy = make("div", "");
         copy.append(
           make("strong", "", `[${String(entry.severity).toUpperCase()}] ${entry.event_type}`),
-          make("p", "record-meta", `${new Date(entry.created_at).toLocaleString()} · Route: ${entry.route || "—"} · IP hash: ${entry.ip_hash || "—"} · ${JSON.stringify(entry.details || {})}`)
+          make("p", "record-meta", `${new Date(entry.created_at).toLocaleString()} · Route: ${entry.route || "—"} · IP hash: ${entry.ip_hash || "—"} · ${JSON.stringify(entry.details || {})}`),
         );
         item.append(copy);
         logsHost.append(item);
@@ -168,5 +106,5 @@ export async function renderSecurityView(host, api) {
     }
   }
 
-  await Promise.all([loadDiscounts(), loadLogs()]);
+  await Promise.all([loadStatus(), loadLogs()]);
 }

@@ -6,6 +6,6 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/index.js",
-    "check": "node --check src/index.js && node --check src/config.js && node --check src/cj-client.js && node --check src/discovery.js && node --check src/aliexpress-client.js && node --check src/aliexpress-discovery.js && node --check src/cse/access-guard.js && node --check src/cse/price-guard.js && node --check src/cse/fraud-monitor.js && node --check src/cse/pay-guard.js && node --check src/cse/order-guard.js && node --check src/scoring.js && node --check src/supabase.js && node --check src/diagnostics.js && node --test"
+    "check": "node --check src/index.js && node --check src/config.js && node --check src/cj-client.js && node --check src/discovery.js && node --check src/aliexpress-client.js && node --check src/aliexpress-discovery.js && node --check src/business-analytics.js && node --check src/marketing/meta-client.js && node --check src/marketing/tiktok-client.js && node --check src/cse/access-guard.js && node --check src/cse/price-guard.js && node --check src/cse/fraud-monitor.js && node --check src/cse/pay-guard.js && node --check src/cse/order-guard.js && node --check src/scoring.js && node --check src/supabase.js && node --check src/diagnostics.js && node --test"
   }
 }

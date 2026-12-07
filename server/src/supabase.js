@@ -747,10 +747,17 @@ export class SupabaseService {
       range: "0-99",
     });
     const orders = orderResult.data;
+    const PAID_ORDER_STATUSES = new Set(["paid", "submitted_to_supplier", "processing", "shipped", "delivered"]);
+    const paidOrders = orders.filter((o) => PAID_ORDER_STATUSES.has(o.status));
+    const totalSpent = paidOrders.length
+      ? Math.round((paidOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0) + Number.EPSILON) * 100) / 100
+      : 0;
 
     return {
       ...rows[0],
       email: orders[0]?.email || null,
+      account_status: "active",
+      total_spent: totalSpent,
       order_count: orderResult.count,
       orders,
       orders_truncated: orderResult.count === null
@@ -1019,6 +1026,162 @@ export class SupabaseService {
       byOrder.get(item.order_id).push(item);
     }
     return orders.map((o) => ({ ...o, items: byOrder.get(o.id) || [] }));
+  }
+
+  // ==========================================
+  // REPORTING, MARKETING & FINANCE HELPERS
+  // ==========================================
+
+  async listOrdersForReporting({ sinceIso = null, limit = 1000 } = {}) {
+    const params = new URLSearchParams({
+      select: "id,user_id,order_number,email,status,currency,subtotal,shipping_total,tax_total,discount_total,total,payment_provider,payment_reference,created_at,updated_at",
+      order: "created_at.desc",
+      limit: String(Math.min(1000, Math.max(1, Number(limit) || 1000))),
+    });
+    if (sinceIso) params.set("created_at", `gte.${sinceIso}`);
+    return this.#db(`orders?${params}`);
+  }
+
+  async listOrderItemsForOrders(orderIds = []) {
+    if (!Array.isArray(orderIds) || !orderIds.length) return [];
+    const safeIds = orderIds.filter((id) => UUID_PATTERN.test(String(id || "")));
+    if (!safeIds.length) return [];
+    const chunks = [];
+    for (let i = 0; i < safeIds.length; i += 100) {
+      const slice = safeIds.slice(i, i + 100);
+      const params = new URLSearchParams({
+        select: "id,order_id,product_id,product_name,supplier_product_id,variant_id,quantity,unit_price,line_total,created_at",
+        order_id: `in.(${slice.join(",")})`,
+        limit: "1000",
+      });
+      const rows = await this.#db(`order_items?${params}`);
+      if (Array.isArray(rows)) chunks.push(...rows);
+    }
+    return chunks;
+  }
+
+  async listCheckoutSessionsForReporting({ sinceIso = null, limit = 1000 } = {}) {
+    const params = new URLSearchParams({
+      select: "id,status,total,currency,created_at",
+      order: "created_at.desc",
+      limit: String(Math.min(1000, Math.max(1, Number(limit) || 1000))),
+    });
+    if (sinceIso) params.set("created_at", `gte.${sinceIso}`);
+    return this.#db(`checkout_sessions?${params}`);
+  }
+
+  async listCustomerProfilesForReporting({ sinceIso = null, limit = 1000 } = {}) {
+    const params = new URLSearchParams({
+      select: "id,created_at",
+      order: "created_at.desc",
+      limit: String(Math.min(1000, Math.max(1, Number(limit) || 1000))),
+    });
+    if (sinceIso) params.set("created_at", `gte.${sinceIso}`);
+    return this.#db(`customer_profiles?${params}`);
+  }
+
+  async listPaymentEventsForOrder(orderId) {
+    validateUuid(orderId, "order");
+    const params = new URLSearchParams({
+      select: "id,provider,event_id,event_type,payment_reference,amount,currency,status,created_at",
+      order_id: `eq.${orderId}`,
+      order: "created_at.desc",
+      limit: "25",
+    });
+    return this.#db(`payment_events?${params}`);
+  }
+
+  async getMarketingConnection(provider) {
+    if (!["meta", "tiktok"].includes(provider)) throw new TypeError("Unsupported marketing provider");
+    const params = new URLSearchParams({
+      select: "provider,account_id,account_name,business_id,business_name,access_token_ciphertext,refresh_token_ciphertext,access_expires_at,refresh_expires_at,scopes,assets,write_enabled,updated_by,connected_at,updated_at",
+      provider: `eq.${provider}`,
+      limit: "1",
+    });
+    const rows = await this.#db(`marketing_connections?${params}`);
+    return rows[0] || null;
+  }
+
+  async listMarketingConnections() {
+    const params = new URLSearchParams({
+      select: "provider,account_id,account_name,business_id,business_name,access_expires_at,refresh_expires_at,scopes,assets,write_enabled,connected_at,updated_at",
+      order: "provider.asc",
+    });
+    return this.#db(`marketing_connections?${params}`);
+  }
+
+  async upsertMarketingConnection(row) {
+    if (!["meta", "tiktok"].includes(row?.provider)) throw new TypeError("Unsupported marketing provider");
+    const rows = await this.#db("marketing_connections?on_conflict=provider", {
+      method: "POST",
+      body: [{
+        ...row,
+        updated_at: new Date().toISOString(),
+      }],
+      query: "",
+    });
+    return rows[0] || null;
+  }
+
+  async deleteMarketingConnection(provider) {
+    if (!["meta", "tiktok"].includes(provider)) throw new TypeError("Unsupported marketing provider");
+    const params = new URLSearchParams({ provider: `eq.${provider}`, select: "provider" });
+    const rows = await this.#db(`marketing_connections?${params}`, { method: "DELETE" });
+    return rows[0] || null;
+  }
+
+  async upsertMarketingCampaignSnapshots(rows) {
+    if (!Array.isArray(rows) || !rows.length) return [];
+    return this.#db("marketing_campaign_snapshots?on_conflict=provider,account_id,campaign_id,stat_date", {
+      method: "POST",
+      body: rows.map((r) => ({ ...r, synced_at: new Date().toISOString() })),
+      query: "",
+    });
+  }
+
+  async listMarketingCampaignSnapshots({ startDate = null, endDate = null, provider = null, campaign = null, limit = 1000 } = {}) {
+    const params = new URLSearchParams({
+      select: "id,provider,account_id,campaign_id,campaign_name,campaign_status,stat_date,currency,spend,impressions,reach,clicks,ctr,cpc,cpm,video_views,conversions,cost_per_conversion,conversion_value,roas,synced_at",
+      order: "stat_date.desc,spend.desc",
+      limit: String(Math.min(1000, Math.max(1, Number(limit) || 1000))),
+    });
+    if (provider && ["meta", "tiktok"].includes(provider)) params.set("provider", `eq.${provider}`);
+    if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) params.append("stat_date", `gte.${startDate}`);
+    if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) params.append("stat_date", `lte.${endDate}`);
+    const term = cleanSearch(campaign);
+    if (term) params.set("campaign_name", `ilike.*${term}*`);
+    return this.#db(`marketing_campaign_snapshots?${params}`);
+  }
+
+  async listBusinessExpenses({ startDate = null, endDate = null, category = null, limit = 500 } = {}) {
+    const params = new URLSearchParams({
+      select: "id,expense_date,category,description,amount,currency,reference,provider,created_at",
+      order: "expense_date.desc,id.desc",
+      limit: String(Math.min(500, Math.max(1, Number(limit) || 500))),
+    });
+    if (category && ["supplier", "shipping", "advertising", "payment_fee", "operating", "refund_adjustment"].includes(category)) {
+      params.set("category", `eq.${category}`);
+    }
+    if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) params.append("expense_date", `gte.${startDate}`);
+    if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) params.append("expense_date", `lte.${endDate}`);
+    return this.#db(`business_expenses?${params}`);
+  }
+
+  async createBusinessExpense(expense) {
+    const rows = await this.#db("business_expenses?select=id,expense_date,category,description,amount,currency,reference,provider,created_at", {
+      method: "POST",
+      body: expense,
+      query: "",
+    });
+    return rows[0] || null;
+  }
+
+  async deleteBusinessExpense(id) {
+    const parsedId = Number(id);
+    if (!Number.isSafeInteger(parsedId) || parsedId < 1) throw new TypeError("Invalid expense ID");
+    const params = new URLSearchParams({ id: `eq.${parsedId}`, select: "id" });
+    const rows = await this.#db(`business_expenses?${params}`, { method: "DELETE" });
+    return rows[0] || null;
   }
 
 }

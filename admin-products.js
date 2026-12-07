@@ -160,6 +160,45 @@ export async function renderProductsView(host, api) {
       return;
     }
 
+    const activeCount = products.filter((p) => p.is_active === true).length;
+    const outOfStockCount = products.filter((p) => p.stock_quantity === 0).length;
+    const lowStockCount = products.filter((p) => p.stock_quantity !== null && p.stock_quantity !== undefined && Number(p.stock_quantity) > 0 && Number(p.stock_quantity) <= 10).length;
+    const unverifiedCount = products.filter((p) => p.stock_quantity === null || p.stock_quantity === undefined).length;
+
+    const invGrid = make("div", "metric-grid");
+    for (const [label, val, note, warn] of [
+      ["Active Storefront", String(activeCount), `${products.length} total catalogue item(s)`, false],
+      ["Low Stock (1–10)", String(lowStockCount), "Restock soon", lowStockCount > 0],
+      ["Out of Stock (0)", String(outOfStockCount), "Needs supplier restock", outOfStockCount > 0],
+      ["Unverified Stock", String(unverifiedCount), "Run supplier sync or edit stock", false],
+    ]) {
+      const card = make("article", `metric-card${warn ? " metric-unavailable" : ""}`);
+      card.append(make("span", "metric-label", label), make("strong", "metric-value", val), make("span", "metric-note", note));
+      invGrid.append(card);
+    }
+    host.append(invGrid);
+
+    let stockFilter = "all";
+    const filterBar = make("div", "admin-filter-pills");
+    for (const [key, label] of [
+      ["all", "All products"],
+      ["active", "Active only"],
+      ["inactive", "Inactive"],
+      ["low", "Low stock (<= 10)"],
+      ["out", "Out of stock"],
+    ]) {
+      const btn = make("button", `quiet-button${key === stockFilter ? " is-selected-pill" : ""}`, label);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        stockFilter = key;
+        filterBar.querySelectorAll("button").forEach((b) => b.classList.remove("is-selected-pill"));
+        btn.classList.add("is-selected-pill");
+        draw();
+      });
+      filterBar.append(btn);
+    }
+    host.append(filterBar);
+
     const list = make("div", "admin-product-list");
     host.append(list);
 
@@ -168,11 +207,17 @@ export async function renderProductsView(host, api) {
 
       const query = search.value.trim().toLowerCase();
 
-      const filtered = products.filter((product) =>
-        `${product.name} ${product.slug} ${product.id}`
+      const filtered = products.filter((product) => {
+        const matchesQuery = `${product.name} ${product.slug} ${product.id}`
           .toLowerCase()
-          .includes(query)
-      );
+          .includes(query);
+        if (!matchesQuery) return false;
+        if (stockFilter === "active") return product.is_active === true;
+        if (stockFilter === "inactive") return product.is_active !== true;
+        if (stockFilter === "low") return product.stock_quantity !== null && product.stock_quantity !== undefined && Number(product.stock_quantity) > 0 && Number(product.stock_quantity) <= 10;
+        if (stockFilter === "out") return product.stock_quantity === 0;
+        return true;
+      });
 
       if (!filtered.length) {
         list.append(make("p", "muted", "No matching products."));
@@ -217,7 +262,7 @@ function renderProduct(product, api, refresh) {
     make(
       "p",
       "record-meta",
-      `Product ID ${product.id} · Slug ${product.slug} · CJ ID ${shown(product.supplier_research?.cj_product_id || product.supplier_product_id)}`
+      `Product ID ${product.id} · Slug ${product.slug} · Supplier ${shown(product.supplier || product.supplier_research?.supplier_data?.supplier)} (${shown(product.supplier_research?.cj_product_id || product.supplier_product_id)})`
     )
   );
 
@@ -235,6 +280,11 @@ function renderProduct(product, api, refresh) {
         "span",
         "",
         `Supplier cost: ${research.price_verified ? formatPrice(research.supplier_price) : "Unavailable / unverified"}`
+      ),
+      make(
+        "span",
+        "",
+        `US shipping: ${research.shipping_cost !== null && research.shipping_cost !== undefined ? formatPrice(research.shipping_cost) : "Unavailable / unverified"}`
       )
     );
 

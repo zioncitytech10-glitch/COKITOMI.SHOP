@@ -10,11 +10,11 @@
 
   <title>COKITOMI Admin</title>
 
-  <link rel="stylesheet" href="admin.css?v=20261207-ui5">
+  <link rel="stylesheet" href="admin.css?v=20261207-ui6">
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js"></script>
-  <script src="admin.js?v=20261207-ui5" type="module"></script>
+  <script src="admin.js?v=20261207-ui6" type="module"></script>
 </head>
 
 <body>
@@ -102,7 +102,7 @@
         COKITOMI<span>ADMIN</span>
       </a>
 
-      <p class="nav-heading">BUSINESS</p>
+      <p class="nav-heading">OPERATIONS</p>
 
       <nav class="nav-list">
 
@@ -112,7 +112,7 @@
           data-view="overview"
           aria-current="page"
         >
-          Overview
+          Business Overview
         </button>
 
         <button
@@ -144,7 +144,45 @@
           type="button"
           data-view="supplier"
         >
-          Supplier research
+          Suppliers
+        </button>
+
+      </nav>
+
+      <p class="nav-heading">GROWTH &amp; FINANCE</p>
+
+      <nav class="nav-list">
+
+        <button
+          class="nav-item"
+          type="button"
+          data-view="marketing"
+        >
+          Marketing
+        </button>
+
+        <button
+          class="nav-item"
+          type="button"
+          data-view="analytics"
+        >
+          Analytics
+        </button>
+
+        <button
+          class="nav-item"
+          type="button"
+          data-view="finance"
+        >
+          Finance
+        </button>
+
+        <button
+          class="nav-item"
+          type="button"
+          data-view="discounts"
+        >
+          Discounts &amp; Promotions
         </button>
 
         <button
@@ -152,7 +190,7 @@
           type="button"
           data-view="security"
         >
-          Security &amp; Discounts
+          Security &amp; Settings
         </button>
 
       </nav>

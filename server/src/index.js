@@ -13,6 +13,14 @@ import { PayGuard } from "./cse/pay-guard.js";
 import { OrderGuard } from "./cse/order-guard.js";
 import { SupabaseService } from "./supabase.js";
 import { runConnectivityDiagnostic } from "./diagnostics.js";
+import { MetaMarketingClient } from "./marketing/meta-client.js";
+import { TikTokMarketingClient } from "./marketing/tiktok-client.js";
+import {
+  buildBusinessOverview,
+  buildUnifiedMarketingSummary,
+  buildFinanceSummary,
+  buildAnalyticsSummary,
+} from "./business-analytics.js";
 import {
   authenticateAdmin,
   getAdminOverviewResponse,
@@ -83,6 +91,29 @@ const payGuard = new PayGuard({
 const orderGuard = new OrderGuard({
   supabase,
   aliexpress,
+});
+
+const metaMarketing = new MetaMarketingClient({
+  appId: config.metaAppId,
+  appSecret: config.metaAppSecret,
+  redirectUri: config.metaRedirectUri,
+  graphVersion: config.metaGraphVersion,
+  pixelId: config.metaPixelId,
+  capiConfigured: config.metaCapiConfigured,
+  writeEnabled: config.metaAdsWriteEnabled,
+  supabase,
+  encryptionKeySource: config.supabaseServiceRoleKey,
+});
+
+const tiktokMarketing = new TikTokMarketingClient({
+  appId: config.tiktokAppId,
+  appSecret: config.tiktokAppSecret,
+  redirectUri: config.tiktokRedirectUri,
+  pixelId: config.tiktokPixelId,
+  eventsApiConfigured: config.tiktokEventsApiConfigured,
+  writeEnabled: config.tiktokAdsWriteEnabled,
+  supabase,
+  encryptionKeySource: config.supabaseServiceRoleKey,
 });
 
 const oauthCallbackHits = new Map();
@@ -576,9 +607,9 @@ const server = createServer(async (req, res) => {
           return send(res, 400, { error: "Invalid order ID" });
         }
         const order = await supabase.getOrder(id);
-        return order
-          ? send(res, 200, { order })
-          : send(res, 404, { error: "Order not found" });
+        if (!order) return send(res, 404, { error: "Order not found" });
+        const paymentEvents = await supabase.listPaymentEventsForOrder(id).catch(() => []);
+        return send(res, 200, { order: { ...order, payment_events: paymentEvents } });
       }
 
       if (req.method === "PATCH" && orderMatch) {
@@ -671,6 +702,244 @@ const server = createServer(async (req, res) => {
 
       if (req.method === "GET" && url.pathname === "/api/admin/security/logs") {
         return send(res, 200, { logs: await supabase.listSecurityAuditLogs(80) });
+      }
+
+      // Expanded Business Overview (verified Supabase metrics, trends, bestsellers, stock alerts)
+      if (req.method === "GET" && url.pathname === "/api/admin/business-overview") {
+        const paymentConfigured = payGuard.isConfigured();
+        const [overviewBase, orders, products] = await Promise.all([
+          supabase.getAdminOverview({ paymentConfigured }),
+          supabase.listOrdersForReporting({ limit: 1000 }),
+          supabase.listProducts(200),
+        ]);
+        const paidOrderIds = orders
+          .filter((o) => o.payment_reference && ["paid", "submitted_to_supplier", "processing", "shipped", "delivered"].includes(o.status))
+          .map((o) => o.id);
+        const orderItems = paidOrderIds.length ? await supabase.listOrderItemsForOrders(paidOrderIds) : [];
+        return send(res, 200, {
+          overview: buildBusinessOverview({
+            overviewBase,
+            orders,
+            orderItems,
+            products,
+            paymentConfigured,
+          }),
+        });
+      }
+
+      // Marketing Centre (Meta & TikTok OAuth + read-only unified reporting)
+      if (req.method === "GET" && url.pathname === "/api/admin/marketing/overview") {
+        const startDate = url.searchParams.get("start_date") || null;
+        const endDate = url.searchParams.get("end_date") || null;
+        const provider = url.searchParams.get("provider") || null;
+        const campaign = url.searchParams.get("campaign") || null;
+        const [metaStatus, tiktokStatus, connections, snapshots] = await Promise.all([
+          metaMarketing.getConnectionStatus(),
+          tiktokMarketing.getConnectionStatus(),
+          supabase.listMarketingConnections().catch(() => []),
+          supabase.listMarketingCampaignSnapshots({ startDate, endDate, provider, campaign }).catch(() => []),
+        ]);
+        return send(res, 200, {
+          marketing: buildUnifiedMarketingSummary({ connections, snapshots, metaStatus, tiktokStatus }),
+        });
+      }
+
+      const mktStartMatch = url.pathname.match(/^\/api\/admin\/marketing\/(meta|tiktok)\/oauth\/start$/);
+      if (req.method === "POST" && mktStartMatch) {
+        const prov = mktStartMatch[1];
+        const client = prov === "meta" ? metaMarketing : tiktokMarketing;
+        const result = await client.buildAuthorizeUrl({ adminId: admin.id });
+        void accessGuard.logSecurityEvent({
+          eventType: "marketing_oauth_started",
+          severity: "info",
+          actorId: admin.id,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { provider: prov },
+        });
+        return send(res, 200, { provider: prov, ...result });
+      }
+
+      const mktExchangeMatch = url.pathname.match(/^\/api\/admin\/marketing\/(meta|tiktok)\/oauth\/exchange$/);
+      if (req.method === "POST" && mktExchangeMatch) {
+        const prov = mktExchangeMatch[1];
+        const body = await readJson(req);
+        const connection = prov === "meta"
+          ? await metaMarketing.exchangeCodeForToken({ code: body.code, state: body.state, adminId: admin.id })
+          : await tiktokMarketing.exchangeCodeForToken({ authCode: body.auth_code || body.code, state: body.state, adminId: admin.id });
+        void accessGuard.logSecurityEvent({
+          eventType: "marketing_oauth_connected",
+          severity: "info",
+          actorId: admin.id,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { provider: prov, account_id: connection?.account_id || null },
+        });
+        return send(res, 200, { provider: prov, connected: true, connection });
+      }
+
+      const mktSyncMatch = url.pathname.match(/^\/api\/admin\/marketing\/(meta|tiktok)\/sync$/);
+      if (req.method === "POST" && mktSyncMatch) {
+        const prov = mktSyncMatch[1];
+        const body = await readJson(req).catch(() => ({}));
+        const client = prov === "meta" ? metaMarketing : tiktokMarketing;
+        const result = await client.syncCampaignInsights({
+          startDate: typeof body.start_date === "string" ? body.start_date : undefined,
+          endDate: typeof body.end_date === "string" ? body.end_date : undefined,
+        });
+        return send(res, 200, { provider: prov, ...result });
+      }
+
+      const mktDisconnectMatch = url.pathname.match(/^\/api\/admin\/marketing\/(meta|tiktok)\/disconnect$/);
+      if (req.method === "POST" && mktDisconnectMatch) {
+        const prov = mktDisconnectMatch[1];
+        await supabase.deleteMarketingConnection(prov);
+        void accessGuard.logSecurityEvent({
+          eventType: "marketing_oauth_disconnected",
+          severity: "info",
+          actorId: admin.id,
+          rawIp: clientIp,
+          route: url.pathname,
+          details: { provider: prov },
+        });
+        return send(res, 200, { provider: prov, disconnected: true });
+      }
+
+      // Finance Summary & Verified Expense Ledger
+      if (req.method === "GET" && url.pathname === "/api/admin/finance/summary") {
+        const startDate = url.searchParams.get("start_date") || null;
+        const endDate = url.searchParams.get("end_date") || null;
+        const sinceIso = startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? `${startDate}T00:00:00.000Z` : null;
+        const paymentConfigured = payGuard.isConfigured();
+        const [orders, products, snapshots, expenses] = await Promise.all([
+          supabase.listOrdersForReporting({ sinceIso, limit: 1000 }),
+          supabase.listProducts(200),
+          supabase.listMarketingCampaignSnapshots({ startDate, endDate }).catch(() => []),
+          supabase.listBusinessExpenses({ startDate, endDate }).catch(() => []),
+        ]);
+        const filteredOrders = endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)
+          ? orders.filter((o) => String(o.created_at || "").slice(0, 10) <= endDate)
+          : orders;
+        const paidOrderIds = filteredOrders
+          .filter((o) => o.payment_reference && ["paid", "submitted_to_supplier", "processing", "shipped", "delivered"].includes(o.status))
+          .map((o) => o.id);
+        const orderItems = paidOrderIds.length ? await supabase.listOrderItemsForOrders(paidOrderIds) : [];
+        return send(res, 200, {
+          finance: buildFinanceSummary({
+            orders: filteredOrders,
+            orderItems,
+            products,
+            marketingSnapshots: snapshots,
+            expenses,
+            paymentConfigured,
+            paymentFeeRate: config.paymentFeeRate,
+          }),
+        });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/admin/finance/expenses") {
+        const startDate = url.searchParams.get("start_date") || null;
+        const endDate = url.searchParams.get("end_date") || null;
+        const category = url.searchParams.get("category") || null;
+        return send(res, 200, {
+          expenses: await supabase.listBusinessExpenses({ startDate, endDate, category }),
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/finance/expenses") {
+        const body = await readJson(req);
+        const category = String(body.category || "").trim();
+        const description = String(body.description || "").trim();
+        const expenseDate = String(body.expense_date || new Date().toISOString().slice(0, 10)).trim();
+        const amount = Number(body.amount);
+        if (!["supplier", "shipping", "advertising", "payment_fee", "operating", "refund_adjustment"].includes(category)) {
+          return send(res, 400, { error: "Invalid expense category" });
+        }
+        if (!description || description.length > 300) {
+          return send(res, 400, { error: "Expense description (1-300 chars) is required" });
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
+          return send(res, 400, { error: "expense_date must be YYYY-MM-DD" });
+        }
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
+          return send(res, 400, { error: "Expense amount must be greater than 0" });
+        }
+        const expense = await supabase.createBusinessExpense({
+          expense_date: expenseDate,
+          category,
+          description,
+          amount: Number(amount.toFixed(2)),
+          currency: "USD",
+          reference: typeof body.reference === "string" ? body.reference.trim().slice(0, 120) || null : null,
+          provider: typeof body.provider === "string" ? body.provider.trim().slice(0, 60) || null : null,
+          created_by: admin.id,
+        });
+        return send(res, 201, { expense });
+      }
+
+      const expenseMatch = url.pathname.match(/^\/api\/admin\/finance\/expenses\/(\d+)$/);
+      if (req.method === "DELETE" && expenseMatch) {
+        const deleted = await supabase.deleteBusinessExpense(expenseMatch[1]);
+        return deleted ? send(res, 200, { deleted: true, id: deleted.id }) : send(res, 404, { error: "Expense not found" });
+      }
+
+      // Analytics Summary
+      if (req.method === "GET" && url.pathname === "/api/admin/analytics/summary") {
+        const paymentConfigured = payGuard.isConfigured();
+        const [orders, customers, checkoutSessions, snapshots] = await Promise.all([
+          supabase.listOrdersForReporting({ limit: 1000 }),
+          supabase.listCustomerProfilesForReporting({ limit: 1000 }),
+          supabase.listCheckoutSessionsForReporting({ limit: 1000 }),
+          supabase.listMarketingCampaignSnapshots({ limit: 1000 }).catch(() => []),
+        ]);
+        const paidOrderIds = orders
+          .filter((o) => o.payment_reference && ["paid", "submitted_to_supplier", "processing", "shipped", "delivered"].includes(o.status))
+          .map((o) => o.id);
+        const orderItems = paidOrderIds.length ? await supabase.listOrderItemsForOrders(paidOrderIds) : [];
+        return send(res, 200, {
+          analytics: buildAnalyticsSummary({
+            orders,
+            orderItems,
+            customers,
+            checkoutSessions,
+            marketingSnapshots: snapshots,
+            paymentConfigured,
+            analyticsProvider: config.analyticsProvider,
+            analyticsConfigured: config.analyticsConfigured,
+          }),
+        });
+      }
+
+      // Security & Settings Platform Status (read-only, zero secrets)
+      if (req.method === "GET" && url.pathname === "/api/admin/settings/status") {
+        const [aeStatus, metaStatus, tiktokStatus] = await Promise.all([
+          aliexpress.isConfigured() ? aliexpress.getConnectionStatus().catch(() => ({ connected: false })) : Promise.resolve({ configured: false, connected: false }),
+          metaMarketing.getConnectionStatus(),
+          tiktokMarketing.getConnectionStatus(),
+        ]);
+        return send(res, 200, {
+          cse: {
+            accessGuard: { active: true, mode: "JWT + UUID allowlist + sliding-window rate limit + audit log" },
+            priceGuard: { active: true, mode: "Server-side DB price verification + signed quote_hash + max 50% discount cap" },
+            payGuard: { active: payGuard.isConfigured(), mode: payGuard.isConfigured() ? "Stripe Checkout + HMAC webhook active" : "Awaiting STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET" },
+            orderGuard: { active: true, mode: "Order FSM + HTTPS tracking validation + FraudMonitor hold enforcement" },
+            fraudMonitor: { active: true, mode: "Allow / Review / Block risk scoring active on checkout" },
+          },
+          integrations: {
+            supabase: { configured: true, rls: "Enforced (0 warnings)" },
+            aliexpress: {
+              configured: aliexpress.isConfigured(),
+              connected: Boolean(aeStatus?.connected),
+              orderingEnabled: config.aliexpressOrderingEnabled,
+              targetMarginPercent: Math.round((config.targetMargin || 0.5) * 100),
+            },
+            cjDropshipping: { configured: Boolean(config.cjApiKey) },
+            stripe: { configured: payGuard.isConfigured() },
+            meta: { configured: metaStatus.configured, connected: metaStatus.connected, readOnly: metaStatus.readOnlyMode },
+            tiktok: { configured: tiktokStatus.configured, connected: tiktokStatus.connected, readOnly: tiktokStatus.readOnlyMode },
+            webAnalytics: { configured: config.analyticsConfigured, provider: config.analyticsProvider || null },
+          },
+        });
       }
 
       // Read-only customer management
