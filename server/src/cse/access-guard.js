@@ -18,9 +18,20 @@ export class AccessGuard {
   }
 
   extractClientIp(req) {
-    const forwarded = req?.headers?.["x-forwarded-for"];
+    const headers = req?.headers || {};
+    for (const headerName of ["cf-connecting-ip", "true-client-ip", "x-real-ip"]) {
+      const val = headers[headerName];
+      if (typeof val === "string" && val.trim()) {
+        return val.trim().slice(0, 120);
+      }
+    }
+    const forwarded = headers["x-forwarded-for"];
     if (typeof forwarded === "string" && forwarded.trim()) {
-      return forwarded.split(",")[0].trim();
+      const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
+      if (parts.length) {
+        // Rightmost entry is appended by the edge/reverse proxy; leftmost is client-spoofable.
+        return parts[parts.length - 1].slice(0, 120);
+      }
     }
     return req?.socket?.remoteAddress || "unknown";
   }

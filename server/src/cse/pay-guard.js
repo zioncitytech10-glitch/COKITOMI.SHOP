@@ -169,6 +169,10 @@ export class PayGuard {
       throw Object.assign(new Error("Missing COKITOMI checkout session reference"), { status: 400 });
     }
 
+    const amountPaid = Number(obj.amount_total) / 100;
+    const currency = String(obj.currency || "usd").toUpperCase();
+    const paymentReference = String(obj.payment_intent || obj.id);
+
     if (typeof this.supabase?.getCheckoutSession === "function") {
       const storedSession = await this.supabase.getCheckoutSession(cokitomiSessionId);
       if (!storedSession) {
@@ -177,14 +181,16 @@ export class PayGuard {
       if (storedSession.status === "cancelled" || storedSession.fraud_decision === "block") {
         throw Object.assign(new Error("Checkout session was cancelled or blocked by FraudMonitor"), { status: 409 });
       }
-      if (obj.metadata?.quote_hash && storedSession.quote_hash && obj.metadata.quote_hash !== storedSession.quote_hash) {
+      if (storedSession.quote_hash && obj.metadata?.quote_hash !== storedSession.quote_hash) {
         throw Object.assign(new Error("PriceGuard quote integrity hash mismatch"), { status: 409 });
       }
+      if (storedSession.currency && currency !== String(storedSession.currency).toUpperCase()) {
+        throw Object.assign(new Error("Payment currency mismatch"), { status: 409 });
+      }
+      if (storedSession.total !== undefined && storedSession.total !== null && Math.abs(amountPaid - Number(storedSession.total)) > 0.01) {
+        throw Object.assign(new Error("Paid amount does not match authoritative PriceGuard total"), { status: 409 });
+      }
     }
-
-    const amountPaid = Number(obj.amount_total) / 100;
-    const currency = String(obj.currency || "usd").toUpperCase();
-    const paymentReference = String(obj.payment_intent || obj.id);
 
     const order = await this.supabase.commitPaidOrderFromSession({
       sessionId: cokitomiSessionId,

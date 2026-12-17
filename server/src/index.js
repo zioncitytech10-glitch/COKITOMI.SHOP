@@ -141,6 +141,8 @@ function sendHtml(res, status, title, message) {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
   });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;background:#f7f5f4;color:#282322;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}.card{max-width:460px;background:#fff;border:1px solid #e9e2df;border-radius:14px;padding:32px}h1{font:500 24px Georgia,serif;margin:0 0 12px}p{color:#776d69;font-size:14px;line-height:1.6;margin:0}</style></head><body><main class="card"><h1>${esc(title)}</h1><p>${esc(message)}</p></main></body></html>`);
@@ -185,6 +187,8 @@ function send(res, status, body) {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
   });
 
   res.end(JSON.stringify(body));
@@ -541,6 +545,8 @@ const server = createServer(async (req, res) => {
       req.method === "GET" &&
       url.pathname === "/api/admin/diagnostics/connectivity"
     ) {
+      const diagRl = accessGuard.checkRateLimit({ bucket: "admin_diagnostics", subject: clientIp, maxRequests: 15, windowMs: 60_000 });
+      if (!diagRl.allowed) return send(res, 429, { error: "Too many diagnostic requests" });
       const result = await runConnectivityDiagnostic({
         authorization: req.headers.authorization,
         diagnosticToken: config.diagnosticBearerToken,

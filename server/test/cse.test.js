@@ -312,3 +312,87 @@ test("CSE hardening: OrderGuard blocks FraudMonitor 'block' holds, PayGuard enfo
   });
   assert.deepEqual(auditEntries[0].details, { safeNote: "normal_text" });
 });
+
+test("CSE launch hardening: AccessGuard resists X-Forwarded-For spoofing and PayGuard rejects missing quote_hash or amount mismatch", async () => {
+  const ag = new AccessGuard();
+  assert.equal(
+    ag.extractClientIp({ headers: { "x-forwarded-for": "1.2.3.4, 198.51.100.77" } }),
+    "198.51.100.77",
+  );
+  assert.equal(
+    ag.extractClientIp({ headers: { "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "1.2.3.4, 198.51.100.77" } }),
+    "203.0.113.9",
+  );
+
+  const webhookSecret = "whsec_launch_hardening";
+  const nowSec = 1_765_000_800;
+  const makePg = (session) => new PayGuard({
+    stripeSecretKey: "sk_test_launch",
+    stripeWebhookSecret: webhookSecret,
+    nowImpl: () => nowSec * 1000,
+    supabase: {
+      async getPaymentEvent() { return null; },
+      async getCheckoutSession() { return session; },
+      async commitPaidOrderFromSession() { throw new Error("Should not commit"); },
+    },
+  });
+
+  // Missing quote_hash when session has one
+  const missingHashBody = JSON.stringify({
+    id: "evt_missing_hash",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_missing_hash",
+        payment_status: "paid",
+        payment_intent: "pi_missing_hash",
+        amount_total: 4999,
+        currency: "usd",
+        metadata: { cokitomi_session_id: "11111111-2222-4333-8444-888888888888" },
+      },
+    },
+  });
+  const sigMissing = createHmac("sha256", webhookSecret).update(`${nowSec}.${missingHashBody}`).digest("hex");
+  await assert.rejects(
+    makePg({
+      id: "11111111-2222-4333-8444-888888888888",
+      quote_hash: "expected_hash_abc",
+      total: 49.99,
+      currency: "USD",
+      status: "payment_pending",
+      fraud_decision: "allow",
+    }).handleStripeWebhook(missingHashBody, `t=${nowSec},v1=${sigMissing}`),
+    { status: 409 },
+  );
+
+  // Amount mismatch
+  const mismatchBody = JSON.stringify({
+    id: "evt_amount_mismatch",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_amount_mismatch",
+        payment_status: "paid",
+        payment_intent: "pi_amount_mismatch",
+        amount_total: 100,
+        currency: "usd",
+        metadata: {
+          cokitomi_session_id: "11111111-2222-4333-8444-888888888888",
+          quote_hash: "expected_hash_abc",
+        },
+      },
+    },
+  });
+  const sigMismatch = createHmac("sha256", webhookSecret).update(`${nowSec}.${mismatchBody}`).digest("hex");
+  await assert.rejects(
+    makePg({
+      id: "11111111-2222-4333-8444-888888888888",
+      quote_hash: "expected_hash_abc",
+      total: 49.99,
+      currency: "USD",
+      status: "payment_pending",
+      fraud_decision: "allow",
+    }).handleStripeWebhook(mismatchBody, `t=${nowSec},v1=${sigMismatch}`),
+    { status: 409 },
+  );
+});

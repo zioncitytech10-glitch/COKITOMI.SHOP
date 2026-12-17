@@ -88,7 +88,7 @@
             <a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="account.html">My account</a><a href="cart.html">Shopping bag</a>
           </nav>
           <small>© <span>${new Date().getFullYear()}</span> COKITOMI.SHOP. All rights reserved.</small>
-          <p class="demo-disclaimer">Demonstration storefront · Product availability is unconfirmed</p>
+          <p class="demo-disclaimer">PriceGuard verified checkout · Free US shipping over $75</p>
         </footer>`;
     }
 
@@ -152,14 +152,17 @@
     const countLabel = matching.length
       ? `${matching.length} product${matching.length === 1 ? "" : "s"}`
       : "Coming soon";
+    const colName = escapeHtml(collection.name);
+    const colImage = escapeHtml(safeCatalogueImage(collection.image));
+    const colDesc = escapeHtml(collection.description);
     return `<article class="collection-card">
-      <a class="collection-image" href="shop.html?collection=${encodeURIComponent(collection.id)}" aria-label="Browse ${collection.name}">
-        <img src="${collection.image}" alt="${collection.name}" loading="lazy">
+      <a class="collection-image" href="shop.html?collection=${encodeURIComponent(collection.id)}" aria-label="Browse ${colName}">
+        <img src="${colImage}" alt="${colName}" loading="lazy">
       </a>
       <div class="collection-card-copy">
         <p class="eyebrow">${countLabel}</p>
-        <h3><a href="shop.html?collection=${encodeURIComponent(collection.id)}">${collection.name}</a></h3>
-        <p>${collection.description}</p>
+        <h3><a href="shop.html?collection=${encodeURIComponent(collection.id)}">${colName}</a></h3>
+        <p>${colDesc}</p>
         <a class="text-link" href="shop.html?collection=${encodeURIComponent(collection.id)}">Explore collection →</a>
       </div>
     </article>`;
@@ -202,7 +205,7 @@
     const sort = document.getElementById("shopSort");
     const params = new URLSearchParams(window.location.search);
     const initialCollection = params.get("collection");
-    collectionFilter.innerHTML = `<option value="">All Products</option>${collections.map(collection => `<option value="${collection.id}">${collection.name}</option>`).join("")}`;
+    collectionFilter.innerHTML = `<option value="">All Products</option>${collections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)}</option>`).join("")}`;
     if (initialCollection && collections.some(collection => collection.id === initialCollection)) collectionFilter.value = initialCollection;
 
     const update = () => {
@@ -260,7 +263,7 @@
           </div>
         </div>
         <div class="detail-copy">
-          <p class="eyebrow">${collection?.name || "COKITOMI DEMO"}</p>
+          <p class="eyebrow">${escapeHtml(collection?.name || "COKITOMI")}</p>
           <h1>${productName}</h1>
           <p class="detail-price">${money(product.price)}</p>
           <p class="detail-description">${escapeHtml(product.detailDescription)}</p>
@@ -304,13 +307,15 @@
 
   function cartRow(item, pageView = false) {
     const product = getProduct(item.id);
+    const safeId = Number(item.id);
+    const safeQty = Number(item.qty);
     if (!product) return `<article class="cart-item${pageView ? " cart-page-item" : ""}">
       <div class="cart-item-copy"><h3>Catalogue item unavailable</h3><p>Product details could not be loaded. This saved item remains in your bag.</p>
         <div class="cart-quantity" aria-label="Quantity controls for unavailable item">
-          <button type="button" data-cart-step="-1" data-product-id="${item.id}" aria-label="Decrease unavailable item quantity">−</button>
-          <span>Qty ${item.qty}</span>
-          <button type="button" data-cart-step="1" data-product-id="${item.id}" aria-label="Increase unavailable item quantity">+</button>
-        </div><button class="remove-item" type="button" data-remove-product="${item.id}">Remove</button>
+          <button type="button" data-cart-step="-1" data-product-id="${safeId}" aria-label="Decrease unavailable item quantity">−</button>
+          <span>Qty ${safeQty}</span>
+          <button type="button" data-cart-step="1" data-product-id="${safeId}" aria-label="Increase unavailable item quantity">+</button>
+        </div><button class="remove-item" type="button" data-remove-product="${safeId}">Remove</button>
       </div><strong class="cart-line-total">Unavailable</strong>
     </article>`;
     const name = escapeHtml(product.name);
@@ -320,7 +325,7 @@
       <a class="cart-item-image" href="${url}"><img src="${image}" alt="${name}"></a>
       <div class="cart-item-copy">
         <h3><a href="${url}">${name}</a></h3>
-        <p>${money(product.price)} each${product.catalogueSource === "supabase" ? "" : " · Demo product"}</p>
+        <p>${money(product.price)} each</p>
         <div class="cart-quantity" aria-label="Quantity controls for ${name}">
           <button type="button" data-cart-step="-1" data-product-id="${product.id}" aria-label="Decrease ${name} quantity">−</button>
           <span>Qty ${item.qty}</span>
@@ -568,6 +573,91 @@
     });
   }
 
+  function initIntro() {
+    if (page !== "home") return;
+    const forceIntro = new URLSearchParams(window.location.search).get("intro") === "1";
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reducedMotion && !forceIntro) return;
+    try {
+      if (!forceIntro && sessionStorage.getItem("cokitomi_intro_seen") === "1") return;
+    } catch { /* ignore storage restrictions */ }
+
+    const overlay = document.createElement("div");
+    overlay.className = "cokitomi-intro";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-label", "Welcome to COKITOMI");
+
+    const stage = document.createElement("div");
+    stage.className = "intro-stage";
+
+    const emblem = document.createElement("div");
+    emblem.className = "intro-logo-emblem";
+    emblem.setAttribute("aria-hidden", "true");
+    emblem.innerHTML = `<svg viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="110" cy="110" r="102" fill="#f8e8e3" stroke="#d98e87" stroke-width="2.5"/>
+      <circle cx="110" cy="110" r="90" fill="#fff8f5" stroke="#eadbd5" stroke-width="1.5" stroke-dasharray="4 5"/>
+      <circle cx="75" cy="70" r="18" fill="#f2d3ca" stroke="#d98e87" stroke-width="2"/>
+      <circle cx="145" cy="70" r="18" fill="#f2d3ca" stroke="#d98e87" stroke-width="2"/>
+      <circle cx="110" cy="112" r="46" fill="#fff" stroke="#d98e87" stroke-width="2.2"/>
+      <path d="M110 144c-11-9-21-17-21-27a11.5 11.5 0 0 1 21-6.5A11.5 11.5 0 0 1 131 117c0 10-10 18-21 27Z" fill="#d98e87" opacity=".32"/>
+      <circle cx="94" cy="105" r="3.5" fill="#302522"/>
+      <circle cx="126" cy="105" r="3.5" fill="#302522"/>
+      <ellipse cx="110" cy="115" rx="7" ry="5" fill="#b96d68"/>
+    </svg>`;
+
+    const wordmark = document.createElement("div");
+    wordmark.className = "intro-wordmark";
+    const letters = ["c", "o", "k", "i", "t", "o", "m", "i", "."];
+    letters.forEach((char, idx) => {
+      const span = document.createElement("span");
+      span.className = `intro-letter intro-l-${idx + 1}${char === "." ? " intro-letter-dot" : ""}`;
+      span.textContent = char;
+      span.addEventListener("click", (event) => {
+        event.stopPropagation();
+        span.classList.remove("is-bounced");
+        void span.offsetWidth;
+        span.classList.add("is-bounced");
+      });
+      wordmark.append(span);
+    });
+
+    const subtitle = document.createElement("p");
+    subtitle.className = "intro-subtitle";
+    subtitle.textContent = "GIFTS THAT MAKE YOU SMILE";
+
+    const skipBtn = document.createElement("button");
+    skipBtn.type = "button";
+    skipBtn.className = "intro-skip";
+    skipBtn.textContent = "Enter Store →";
+
+    stage.append(emblem, wordmark, subtitle, skipBtn);
+    overlay.append(stage);
+    document.body.classList.add("intro-active");
+    document.body.append(overlay);
+
+    let finished = false;
+    const finishIntro = () => {
+      if (finished) return;
+      finished = true;
+      try { sessionStorage.setItem("cokitomi_intro_seen", "1"); } catch {}
+      overlay.classList.add("is-leaving");
+      document.body.classList.remove("intro-active");
+      window.setTimeout(() => overlay.remove(), 680);
+    };
+
+    skipBtn.addEventListener("click", finishIntro);
+    overlay.addEventListener("click", () => {
+      if (overlay.classList.contains("is-assembled")) finishIntro();
+    });
+
+    window.setTimeout(() => {
+      if (!finished) overlay.classList.add("is-assembled");
+    }, 1450);
+
+    window.setTimeout(finishIntro, 3400);
+  }
+
+  initIntro();
   mountShell();
   bindSharedActions();
   initHome();
