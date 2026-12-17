@@ -11,13 +11,13 @@
   ];
 
   const COLLECTION_IMAGES = {
-    "best-sellers": "assets/story/frame-001.jpg",
-    "rose-teddy-bears": "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1400&q=90",
-    "rose-bouquets": "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1400&q=90",
-    "giant-teddy-bears": "assets/story/frame-023.jpg",
+    "best-sellers": "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95",
+    "rose-teddy-bears": "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95",
+    "rose-bouquets": "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1600&q=95",
+    "giant-teddy-bears": "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95",
     "birthday-gifts": "assets/story/frame-055.jpg",
     "anniversary-gifts": "assets/story/frame-115.jpg",
-    "christmas-gifts": "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=1400&q=90",
+    "christmas-gifts": "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=1600&q=95",
     "valentines-gifts": "assets/story/frame-125.jpg",
     "luxury-teddy-bears": "assets/story/frame-038.jpg",
     "personalized-gifts": "assets/products/amigo-classic-teddy-alt.png",

@@ -5,61 +5,61 @@ window.COKITOMI_COLLECTIONS = [
     id: "best-sellers",
     name: "Best Sellers",
     description: "The little favourites that make thoughtful teddy bear gifts.",
-    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "rose-teddy-bears",
     name: "Rose Teddy Bears",
     description: "Romantic teddy gifts for a note, a date, or a just-because hug.",
-    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "rose-bouquets",
     name: "Rose Bouquets",
     description: "Thoughtful rose bouquets and preserved flower gifts for meaningful moments.",
-    image: "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "giant-teddy-bears",
     name: "Giant Teddy Bears",
     description: "Explore this collection as larger demo teddy listings are added.",
-    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "birthday-gifts",
     name: "Birthday Gifts",
     description: "A soft surprise to make their birthday feel a little more special.",
-    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "anniversary-gifts",
     name: "Anniversary Gifts",
     description: "A little reminder of the love and memories you share.",
-    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "christmas-gifts",
     name: "Christmas & Holiday Gifts",
     description: "Festive teddy bears, cosy winter companions, and holiday gift sets.",
-    image: "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "valentines-gifts",
     name: "Valentine's Day Gifts",
     description: "Heartfelt teddy bears, preserved roses, and romantic keepsakes.",
-    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "luxury-teddy-bears",
     name: "Luxury Teddy Bears",
     description: "A collection for elevated teddy gifts. Demo listings are coming soon.",
-    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95"
   },
   {
     id: "personalized-gifts",
     name: "Personalized Gifts",
     description: "Personalized options will appear here when confirmed products are available.",
-    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=900&q=85"
+    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95"
   }
 ];
 
@@ -71,7 +71,7 @@ window.COKITOMI_PRODUCTS = [
     price: 29.99,
     description: "A timeless friend for every occasion.",
     detailDescription: "A classic teddy bear gift for birthdays, milestones, and small just-because moments. This is a demonstration listing; product specifications and fulfilment details have not been confirmed.",
-    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1000&q=85",
+    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95",
     additionalImages: ["assets/products/amigo-classic-teddy-alt.png"],
     specifications: [
       { label: "Product type", value: "Teddy bear gift" },
