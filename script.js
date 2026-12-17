@@ -578,9 +578,6 @@
     const forceIntro = new URLSearchParams(window.location.search).get("intro") === "1";
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     if (reducedMotion && !forceIntro) return;
-    try {
-      if (!forceIntro && sessionStorage.getItem("cokitomi_intro_seen") === "1") return;
-    } catch { /* ignore storage restrictions */ }
 
     const overlay = document.createElement("div");
     overlay.className = "cokitomi-intro";
