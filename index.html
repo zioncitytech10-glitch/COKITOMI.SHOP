@@ -1,21 +1,314 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <meta name="description" content="Thoughtful teddy bear gifts for birthdays, milestones and every moment in between.">
-  <meta name="theme-color" content="#fff8f5"><title>COKITOMI — Gifts That Make You Smile</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="Thoughtful teddy bear gifts for birthdays, milestones, anniversaries, and every moment in between.">
+  <meta name="theme-color" content="#fff8f5">
+  <title>COKITOMI — Gifts That Make You Smile</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="preview-home.css">
 </head>
 <body data-page="home">
-  <a class="skip-link" href="#main-content">Skip to content</a><div id="siteHeader"></div>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div id="siteHeader"></div>
+
   <main id="main-content">
-    <section class="hero"><div class="hero-copy"><p class="eyebrow">THE HUG YOU CAN SEND</p><h1>Make someone’s<br><em>day a little softer.</em></h1><p class="hero-text">Thoughtful teddy bear gifts for birthdays, big milestones, little surprises and all the moments in between.</p><a class="button button-dark" href="shop.html">Find their new favourite <span>→</span></a><div class="hero-note"><span>★★★★★</span> Made for memories, hugs and happy hearts.</div></div><div class="hero-art"><div class="hero-image-wrap"><img src="https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&amp;fit=crop&amp;w=1000&amp;q=85" alt="Soft teddy bear gift"><div class="round-stamp">A hug<br>for you<br>♡</div></div><div class="floating-note">A little love<br>goes a long way.</div></div></section>
-    <section class="trust-strip" aria-label="Store benefits"><div>♡ <span>Made for gifting</span></div><div>✦ <span>Thoughtfully selected</span></div><div>♧ <span>Delivery updates</span></div><div>♡ <span>Here for happy moments</span></div></section>
-    <section class="section"><div class="section-heading"><div><p class="eyebrow">A HUG IN EVERY BOX</p><h2>Find your <em>forever friend.</em></h2></div><a class="text-link" href="shop.html">Shop all bears →</a></div><p class="catalogue-note">Thoughtfully curated gifts · Stock &amp; pricing verified at checkout.</p><div class="product-grid" id="featuredProducts"></div></section>
-    <section class="section home-best"><div class="section-heading"><div><p class="eyebrow">LOVED A LITTLE MORE</p><h2>Our <em>bestsellers.</em></h2></div><a class="text-link" href="shop.html?collection=best-sellers">Browse bestsellers →</a></div><div class="product-grid" id="bestsellerProducts"></div></section>
-    <section class="gift-banner"><div class="gift-photo"><img src="https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&amp;fit=crop&amp;w=1000&amp;q=85" alt="Teddy bear ready to be gifted" loading="lazy"></div><div class="gift-copy"><p class="eyebrow">MORE THAN A PRESENT</p><h2>Send a hug.<br><em>Say it without words.</em></h2><p>For the people who make life sweeter. Choose a cuddly companion and make an ordinary day feel special.</p><a class="button button-light" href="collections.html">Find a collection →</a></div></section>
-    <section class="section home-collections"><div class="section-heading"><div><p class="eyebrow">MADE FOR THEIR MOMENT</p><h2>Shop by <em>feeling.</em></h2></div><a class="text-link" href="collections.html">All collections →</a></div><div class="collection-grid" id="featuredCollections"></div></section>
+    <!-- Motion-Animated Scroll Story Hero -->
+    <section class="story-scroll-track" id="storyScrollTrack" aria-label="COKITOMI Emotional Teddy Bear Story">
+      <div class="story-sticky-stage">
+        <canvas class="story-canvas" id="storyCanvas" aria-hidden="true"></canvas>
+        <div class="story-scrim" aria-hidden="true"></div>
+
+        <div class="story-overlay-content">
+          <p class="story-eyebrow">THE HUG YOU CAN SEND</p>
+          <div class="story-chapter-box">
+            <article class="story-chapter is-active">
+              <h1>Every bear waits for <em>someone to hold.</em></h1>
+              <p>Soft, patient, and crafted for comfort — a COKITOMI teddy bear begins with a quiet promise to be there when it matters most.</p>
+              <div class="story-actions">
+                <a class="button story-btn-primary" href="#collectionsNavigator">Explore 10 Collections →</a>
+                <a class="button story-btn-secondary" href="shop.html">Shop All Gifts</a>
+              </div>
+            </article>
+
+            <article class="story-chapter">
+              <h2>The magic of the <em>very first hug.</em></h2>
+              <p>A gentle smile, open arms, and an instant connection that turns an ordinary afternoon into a memory kept for years.</p>
+              <div class="story-actions">
+                <a class="button story-btn-primary" href="shop.html?collection=best-sellers">Shop Best Sellers →</a>
+                <a class="button story-btn-secondary" href="#collectionsNavigator">All Collections</a>
+              </div>
+            </article>
+
+            <article class="story-chapter">
+              <h2>Warmth shared with <em>everyone you love.</em></h2>
+              <p>From parents and little ones to moments of quiet reassurance, a plush companion brings people closer together.</p>
+              <div class="story-actions">
+                <a class="button story-btn-primary" href="shop.html?collection=birthday-gifts">Birthday &amp; Family Gifts →</a>
+                <a class="button story-btn-secondary" href="shop.html">Shop All</a>
+              </div>
+            </article>
+
+            <article class="story-chapter">
+              <h2>Laughter, picnics &amp; <em>childhood joy.</em></h2>
+              <p>Made for sun-drenched afternoons, secret adventures, and a lifelong friend who never lets go.</p>
+              <div class="story-actions">
+                <a class="button story-btn-primary" href="shop.html?collection=giant-teddy-bears">Giant Teddy Bears →</a>
+                <a class="button story-btn-secondary" href="shop.html?collection=personalized-gifts">Personalized Gifts</a>
+              </div>
+            </article>
+
+            <article class="story-chapter">
+              <h2>Love that stays, <em>in every season.</em></h2>
+              <p>Whether it’s an anniversary, Valentine’s Day, Christmas, or a simple “thinking of you” — send a hug they can feel.</p>
+              <div class="story-actions">
+                <a class="button story-btn-primary" href="shop.html?collection=anniversary-gifts">Anniversary &amp; Romance →</a>
+                <a class="button story-btn-secondary" href="#collectionsNavigator">Browse All 10 Collections</a>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <nav class="story-progress-rail" aria-label="Story chapters">
+          <button type="button" class="story-step-btn is-active" aria-label="Chapter 1: Waiting"><span>01 · Waiting</span><i class="story-step-dot"></i></button>
+          <button type="button" class="story-step-btn" aria-label="Chapter 2: First Hug"><span>02 · First Hug</span><i class="story-step-dot"></i></button>
+          <button type="button" class="story-step-btn" aria-label="Chapter 3: Family"><span>03 · Family</span><i class="story-step-dot"></i></button>
+          <button type="button" class="story-step-btn" aria-label="Chapter 4: Playtime"><span>04 · Playtime</span><i class="story-step-dot"></i></button>
+          <button type="button" class="story-step-btn" aria-label="Chapter 5: Forever Love"><span>05 · Forever Love</span><i class="story-step-dot"></i></button>
+        </nav>
+
+        <div class="story-scroll-hint" aria-hidden="true">
+          <span class="story-scroll-line"></span>
+          <span>Scroll to feel the story</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Store Benefits -->
+    <section class="trust-strip" aria-label="Store benefits">
+      <div>♡ <span>Made for gifting</span></div>
+      <div>✦ <span>Thoughtfully selected</span></div>
+      <div>♧ <span>Delivery updates</span></div>
+      <div>♡ <span>PriceGuard protected checkout</span></div>
+    </section>
+
+    <!-- Interactive Full 10-Collection Homepage Navigator -->
+    <section class="collections-showcase" id="collectionsNavigator" data-reveal aria-labelledby="collectionsNavTitle">
+      <div class="collections-showcase-head">
+        <div>
+          <p class="eyebrow">CURATED FOR EVERY MOMENT</p>
+          <h2 id="collectionsNavTitle">All 10 COKITOMI <em>collections.</em></h2>
+        </div>
+        <p class="collections-showcase-sub">Select or hover any collection below to preview it right here, then jump straight into its curated gifts.</p>
+      </div>
+
+      <div class="collection-nav-pills" id="collectionNavPills" role="tablist" aria-label="Browse collections"></div>
+
+      <article class="collection-spotlight" id="collectionSpotlight">
+        <div class="spotlight-media">
+          <img id="spotlightImage" src="assets/story/frame-001.jpg" alt="COKITOMI Collection">
+          <span class="spotlight-badge" id="spotlightBadge">Curated Collection</span>
+        </div>
+        <div class="spotlight-copy">
+          <p class="eyebrow">INTERACTIVE COLLECTION PREVIEW</p>
+          <h3 id="spotlightTitle">Best Sellers</h3>
+          <p id="spotlightDesc">The little favourites that make thoughtful teddy bear gifts.</p>
+          <div class="spotlight-meta" id="spotlightMeta"></div>
+          <div>
+            <a class="button button-dark" id="spotlightLink" href="shop.html?collection=best-sellers">Browse Best Sellers →</a>
+          </div>
+        </div>
+      </article>
+
+      <div class="all-collections-grid" id="allCollectionsGrid"></div>
+    </section>
+
+    <!-- Customer Benefit Points ("COKITOMI Hug Points") -->
+    <section class="rewards-section" id="hugPointsSection" data-reveal aria-labelledby="rewardsTitle">
+      <div class="rewards-shell">
+        <div class="rewards-summary">
+          <p class="eyebrow">CUSTOMER BENEFIT POINTS</p>
+          <h2 id="rewardsTitle">Earn <em>Hug Points</em> on every order.</h2>
+          <p>Every COKITOMI order rewards you with points you can apply toward your next surprise — whether it’s an anniversary, birthday, or a spontaneous gift.</p>
+
+          <div class="rewards-balance-card">
+            <span class="rewards-balance-label">Your Hug Points Balance</span>
+            <strong class="rewards-balance-value" id="rewardsBalanceValue">0 pts</strong>
+            <p class="rewards-balance-sub" id="rewardsBalanceSub">Sign in or create an account to claim +100 Welcome Bonus Points.</p>
+          </div>
+
+          <ul class="rewards-how-list">
+            <li><span>+10 pts</span> per $1 spent on any verified COKITOMI order</li>
+            <li><span>+100 pts</span> instant welcome bonus when you create an account</li>
+            <li><span>+50 pts</span> when you save a partner/birthday date reminder</li>
+            <li><span>How to use:</span> Redeem a reward below to generate a PriceGuard-verified promo code for your next checkout.</li>
+          </ul>
+        </div>
+
+        <div class="rewards-tiers" id="rewardsTiers">
+          <article class="reward-tier-card">
+            <div>
+              <div class="reward-tier-pts">500 Hug Points</div>
+              <h3>$5 Off Next Surprise</h3>
+              <p>Applicable on any teddy bear or rose bouquet order ($25+ minimum).</p>
+            </div>
+            <button type="button" class="reward-tier-btn" data-reward-pts="500" data-reward-label="$5 Off Reward">Check Eligibility</button>
+          </article>
+
+          <article class="reward-tier-card">
+            <div>
+              <div class="reward-tier-pts">1,000 Hug Points</div>
+              <h3>$12 Off + Priority Wrap</h3>
+              <p>Ideal for anniversary or birthday gifts with handwritten note packaging.</p>
+            </div>
+            <button type="button" class="reward-tier-btn" data-reward-pts="1000" data-reward-label="$12 Off Reward">Check Eligibility</button>
+          </article>
+
+          <article class="reward-tier-card">
+            <div>
+              <div class="reward-tier-pts">2,000 Hug Points</div>
+              <h3>$25 Off Luxury Gift</h3>
+              <p>Save $25 on Giant Teddy Bears, Rose Teddy Bears, or Holiday sets.</p>
+            </div>
+            <button type="button" class="reward-tier-btn" data-reward-pts="2000" data-reward-label="$25 Off Reward">Check Eligibility</button>
+          </article>
+
+          <article class="reward-tier-card">
+            <div>
+              <div class="reward-tier-pts">3,500 Hug Points</div>
+              <h3>Complimentary Classic Bear</h3>
+              <p>Unlock a free Amigo Classic Teddy on your next qualifying order.</p>
+            </div>
+            <button type="button" class="reward-tier-btn" data-reward-pts="3500" data-reward-label="Complimentary Classic Bear">Check Eligibility</button>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Featured & Bestsellers (live synced from products.js + Supabase) -->
+    <section class="section" data-reveal>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">A HUG IN EVERY BOX</p>
+          <h2>Find your <em>forever friend.</em></h2>
+        </div>
+        <a class="text-link" href="shop.html">Shop all bears →</a>
+      </div>
+      <div class="product-grid" id="featuredProducts"></div>
+    </section>
+
+    <section class="section home-best" data-reveal>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">LOVED A LITTLE MORE</p>
+          <h2>Our <em>bestsellers.</em></h2>
+        </div>
+        <a class="text-link" href="shop.html?collection=best-sellers">Browse bestsellers →</a>
+      </div>
+      <div class="product-grid" id="bestsellerProducts"></div>
+    </section>
   </main>
-  <div id="siteFooter"></div><div id="sharedCart"></div><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-config.js"></script><script src="supabase-client.js"></script><script src="products.js"></script><script src="script.js"></script>
-</body></html>
+
+  <div id="siteFooter"></div>
+  <div id="sharedCart"></div>
+
+  <!-- Post-Intro Sign-In / Sign-Up Modal -->
+  <div class="auth-modal-backdrop" id="welcomeAuthModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle" aria-hidden="true">
+    <div class="auth-modal">
+      <button type="button" class="auth-modal-close" id="closeAuthModalBtn" aria-label="Close sign in dialog">×</button>
+      <p class="eyebrow">COKITOMI MEMBER ACCESS</p>
+      <h2 id="authModalTitle">Save dates &amp; earn <em>Hug Points.</em></h2>
+      <p class="auth-modal-sub">Sign in or create a free account to unlock +100 Welcome Hug Points, track orders, and never miss a special date.</p>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab is-active" data-auth-mode="signup">Create Account</button>
+        <button type="button" class="auth-tab" data-auth-mode="signin">Sign In</button>
+      </div>
+
+      <form class="auth-modal-form" id="welcomeAuthForm">
+        <label class="auth-field">
+          <span>Email address</span>
+          <input type="email" id="welcomeAuthEmail" required autocomplete="email" placeholder="you@example.com">
+        </label>
+        <label class="auth-field">
+          <span>Password (min 8 characters)</span>
+          <input type="password" id="welcomeAuthPassword" required minlength="8" autocomplete="current-password" placeholder="••••••••">
+        </label>
+
+        <label class="auth-optin">
+          <input type="checkbox" id="authPromoOptIn" checked>
+          <span>Send me consistent notifications about COKITOMI promos, discounts, updated products, and my saved special date reminders.</span>
+        </label>
+
+        <p class="auth-modal-msg" id="welcomeAuthMsg" role="status" aria-live="polite"></p>
+
+        <div class="auth-modal-actions">
+          <button type="submit" class="button button-dark" id="welcomeAuthSubmitBtn">Create Account &amp; Claim +100 Pts →</button>
+          <button type="button" class="auth-guest-btn" id="continueAsGuestBtn">Continue as guest for now</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Floating AI Gift Concierge & Date Reminder Chatbot -->
+  <button type="button" class="concierge-fab" id="conciergeFab" aria-label="Open AI Gift Concierge">
+    <i class="concierge-fab-dot" aria-hidden="true"></i>
+    <span>Gift Concierge &amp; Reminders</span>
+  </button>
+
+  <aside class="concierge-panel" id="conciergePanel" role="dialog" aria-label="COKITOMI AI Gift Concierge" aria-hidden="true">
+    <header class="concierge-head">
+      <div>
+        <strong>COKITOMI Gift Concierge</strong>
+        <small>Smart gift picks, bundles &amp; special date reminders</small>
+      </div>
+      <button type="button" class="concierge-close" id="conciergeCloseBtn" aria-label="Close Gift Concierge">×</button>
+    </header>
+
+    <div class="concierge-messages" id="conciergeMessages"></div>
+
+    <div class="concierge-quick-chips" id="conciergeChips">
+      <button type="button" class="chat-chip" data-prompt="Suggest gift bundles by price range">Gift Bundles ($65–$115)</button>
+      <button type="button" class="chat-chip" data-prompt="Help me pick a romantic gift for my partner">Surprise my spouse ♡</button>
+      <button type="button" class="chat-chip" data-prompt="What is best for a birthday gift?">Birthday gift</button>
+      <button type="button" class="chat-chip" data-prompt="Suggest an anniversary keepsake">Anniversary</button>
+      <button type="button" class="chat-chip" data-toggle-reminder="1">Remind me of a date</button>
+    </div>
+
+    <form class="concierge-reminder-box" id="conciergeReminderBox" hidden>
+      <strong>Save a Date So You Never Forget</strong>
+      <div class="concierge-reminder-row">
+        <input type="text" id="remPerson" placeholder="Partner / Loved one name" required maxlength="60">
+        <select id="remOccasion">
+          <option value="Anniversary">Anniversary</option>
+          <option value="Birthday">Birthday</option>
+          <option value="Valentine's Day">Valentine's Day</option>
+          <option value="Date Night / Surprise">Date Night / Surprise</option>
+        </select>
+      </div>
+      <div class="concierge-reminder-row">
+        <input type="date" id="remDate" required>
+        <button type="submit" class="button button-dark">Save Reminder (+50 pts)</button>
+      </div>
+      <div class="concierge-saved-list" id="remSavedList"></div>
+    </form>
+
+    <form class="concierge-input-row" id="conciergeForm">
+      <input type="text" id="conciergeInput" placeholder="Ask for gift ideas (e.g. anniversary for my wife)..." maxlength="240" autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+  </aside>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-client.js"></script>
+  <script src="products.js"></script>
+  <script src="script.js"></script>
+  <script src="preview-home.js"></script>
+</body>
+</html>

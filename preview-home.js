@@ -1,0 +1,720 @@
+(() => {
+  "use strict";
+
+  const TOTAL_FRAMES = 134;
+  const CHAPTERS = [
+    { startFrame: 1, endFrame: 12, label: "Waiting" },
+    { startFrame: 13, endFrame: 24, label: "First Hug" },
+    { startFrame: 25, endFrame: 45, label: "Family" },
+    { startFrame: 46, endFrame: 67, label: "Playtime" },
+    { startFrame: 68, endFrame: 134, label: "Forever Love" },
+  ];
+
+  const COLLECTION_IMAGES = {
+    "best-sellers": "assets/story/frame-001.jpg",
+    "rose-teddy-bears": "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1400&q=90",
+    "rose-bouquets": "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1400&q=90",
+    "giant-teddy-bears": "assets/story/frame-023.jpg",
+    "birthday-gifts": "assets/story/frame-055.jpg",
+    "anniversary-gifts": "assets/story/frame-115.jpg",
+    "christmas-gifts": "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=1400&q=90",
+    "valentines-gifts": "assets/story/frame-125.jpg",
+    "luxury-teddy-bears": "assets/story/frame-038.jpg",
+    "personalized-gifts": "assets/products/amigo-classic-teddy-alt.png",
+  };
+
+  function frameSrc(n) {
+    const clamped = Math.max(1, Math.min(TOTAL_FRAMES, n));
+    return `assets/story/frame-${String(clamped).padStart(3, "0")}.jpg`;
+  }
+
+  function initScrollStory() {
+    const track = document.getElementById("storyScrollTrack");
+    const canvas = document.getElementById("storyCanvas");
+    if (!track || !canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    const chapters = [...document.querySelectorAll(".story-chapter")];
+    const stepBtns = [...document.querySelectorAll(".story-step-btn")];
+    const frameCache = new Array(TOTAL_FRAMES + 1);
+    let currentFrame = 1;
+    let activeChapterIndex = 0;
+
+    function drawImageCover(img) {
+      if (!img || !img.complete || !img.naturalWidth) return;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      const scale = Math.max(cw / iw, ch / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const dx = (cw - dw) * 0.5;
+      const dy = (ch - dh) * 0.5;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      const nearest = findNearestLoadedFrame(currentFrame);
+      if (nearest) drawImageCover(nearest);
+    }
+
+    function findNearestLoadedFrame(target) {
+      if (frameCache[target]?.complete && frameCache[target].naturalWidth) return frameCache[target];
+      for (let offset = 1; offset < TOTAL_FRAMES; offset++) {
+        const up = target + offset;
+        const down = target - offset;
+        if (up <= TOTAL_FRAMES && frameCache[up]?.complete && frameCache[up].naturalWidth) return frameCache[up];
+        if (down >= 1 && frameCache[down]?.complete && frameCache[down].naturalWidth) return frameCache[down];
+      }
+      return null;
+    }
+
+    function preloadFrame(n) {
+      if (frameCache[n]) return;
+      const img = new Image();
+      img.decoding = "async";
+      img.src = frameSrc(n);
+      img.addEventListener("load", () => {
+        if (Math.abs(n - currentFrame) <= 2) drawImageCover(img);
+      });
+      frameCache[n] = img;
+    }
+
+    [1, 13, 25, 46, 68, 95, 120, 134].forEach(preloadFrame);
+    let nextPreload = 1;
+    function preloadBatch() {
+      for (let i = 0; i < 6 && nextPreload <= TOTAL_FRAMES; i++, nextPreload++) {
+        preloadFrame(nextPreload);
+      }
+      if (nextPreload <= TOTAL_FRAMES) {
+        window.requestAnimationFrame(preloadBatch);
+      }
+    }
+    window.setTimeout(() => window.requestAnimationFrame(preloadBatch), 150);
+
+    function setChapter(index) {
+      if (index === activeChapterIndex) return;
+      activeChapterIndex = index;
+      chapters.forEach((el, i) => el.classList.toggle("is-active", i === index));
+      stepBtns.forEach((btn, i) => btn.classList.toggle("is-active", i === index));
+    }
+
+    let rafPending = false;
+    function updateOnScroll() {
+      rafPending = false;
+      const rect = track.getBoundingClientRect();
+      const scrollable = Math.max(1, track.offsetHeight - window.innerHeight);
+      const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
+      const targetFrame = Math.max(1, Math.min(TOTAL_FRAMES, 1 + Math.round(progress * (TOTAL_FRAMES - 1))));
+
+      if (targetFrame !== currentFrame) {
+        currentFrame = targetFrame;
+        const img = findNearestLoadedFrame(currentFrame);
+        if (img) drawImageCover(img);
+      }
+
+      const chapterIdx = CHAPTERS.findIndex((c) => currentFrame >= c.startFrame && currentFrame <= c.endFrame);
+      if (chapterIdx >= 0) setChapter(chapterIdx);
+    }
+
+    window.addEventListener("scroll", () => {
+      if (!rafPending) {
+        rafPending = true;
+        window.requestAnimationFrame(updateOnScroll);
+      }
+    }, { passive: true });
+
+    window.addEventListener("resize", resizeCanvas);
+    stepBtns.forEach((btn, idx) => {
+      btn.addEventListener("click", () => {
+        const targetRatio = (CHAPTERS[idx].startFrame - 1) / (TOTAL_FRAMES - 1);
+        const top = track.offsetTop + targetRatio * (track.offsetHeight - window.innerHeight) + 8;
+        window.scrollTo({ top, behavior: "smooth" });
+      });
+    });
+
+    resizeCanvas();
+    updateOnScroll();
+  }
+
+  function initCollectionsNavigator() {
+    const collections = window.COKITOMI_COLLECTIONS || [];
+    const products = window.COKITOMI_PRODUCTS || [];
+    const pillsHost = document.getElementById("collectionNavPills");
+    const spotlightImg = document.getElementById("spotlightImage");
+    const spotlightBadge = document.getElementById("spotlightBadge");
+    const spotlightTitle = document.getElementById("spotlightTitle");
+    const spotlightDesc = document.getElementById("spotlightDesc");
+    const spotlightMeta = document.getElementById("spotlightMeta");
+    const spotlightLink = document.getElementById("spotlightLink");
+    const gridHost = document.getElementById("allCollectionsGrid");
+    if (!collections.length || !pillsHost || !gridHost) return;
+
+    let selectedId = collections[0].id;
+    const resolveImage = (col) => COLLECTION_IMAGES[col.id] || col.image;
+
+    function selectCollection(id) {
+      const col = collections.find((c) => c.id === id) || collections[0];
+      selectedId = col.id;
+      const count = products.filter((p) => (p.collections || []).includes(col.id)).length;
+
+      spotlightImg.src = resolveImage(col);
+      spotlightImg.alt = col.name;
+      spotlightBadge.textContent = "Curated Collection";
+      spotlightTitle.textContent = col.name;
+      spotlightDesc.textContent = col.description;
+      spotlightMeta.textContent = count > 0
+        ? `${count} gift${count === 1 ? "" : "s"} available now · PriceGuard verified`
+        : "Curated seasonal & gift collection · Ready to explore";
+      spotlightLink.href = `shop.html?collection=${encodeURIComponent(col.id)}`;
+      spotlightLink.textContent = `Browse ${col.name} →`;
+
+      pillsHost.querySelectorAll(".col-pill").forEach((pill) => {
+        pill.classList.toggle("is-active", pill.dataset.collectionId === col.id);
+      });
+      gridHost.querySelectorAll(".collection-card").forEach((card) => {
+        card.classList.toggle("is-selected", card.dataset.collectionId === col.id);
+      });
+    }
+
+    pillsHost.replaceChildren();
+    gridHost.replaceChildren();
+
+    collections.forEach((col, index) => {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = `col-pill${index === 0 ? " is-active" : ""}`;
+      pill.dataset.collectionId = col.id;
+      pill.textContent = col.name;
+      pill.addEventListener("click", () => selectCollection(col.id));
+      pillsHost.append(pill);
+
+      const card = document.createElement("article");
+      card.className = `collection-card${index === 0 ? " is-selected" : ""}`;
+      card.dataset.collectionId = col.id;
+
+      const imgWrap = document.createElement("a");
+      imgWrap.className = "collection-image";
+      imgWrap.href = `shop.html?collection=${encodeURIComponent(col.id)}`;
+      const img = document.createElement("img");
+      img.src = resolveImage(col);
+      img.alt = col.name;
+      img.loading = "lazy";
+      imgWrap.append(img);
+
+      const copy = document.createElement("div");
+      copy.className = "collection-card-copy";
+      const eyebrow = document.createElement("p");
+      eyebrow.className = "eyebrow";
+      const count = products.filter((p) => (p.collections || []).includes(col.id)).length;
+      eyebrow.textContent = count ? `${count} item${count === 1 ? "" : "s"}` : "Collection";
+      const h3 = document.createElement("h3");
+      const titleLink = document.createElement("a");
+      titleLink.href = `shop.html?collection=${encodeURIComponent(col.id)}`;
+      titleLink.textContent = col.name;
+      h3.append(titleLink);
+      const desc = document.createElement("p");
+      desc.textContent = col.description;
+      const cta = document.createElement("a");
+      cta.className = "text-link";
+      cta.href = `shop.html?collection=${encodeURIComponent(col.id)}`;
+      cta.textContent = "Explore →";
+      copy.append(eyebrow, h3, desc, cta);
+
+      card.addEventListener("mouseenter", () => selectCollection(col.id));
+      card.append(imgWrap, copy);
+      gridHost.append(card);
+    });
+
+    selectCollection(selectedId);
+
+    // Open collections smoothly when scrolling down into view; close when scrolling back up above it
+    const showcase = document.getElementById("collectionsNavigator");
+    if (showcase) {
+      const updateCollectionOpenState = () => {
+        const rect = showcase.getBoundingClientRect();
+        const shouldOpen = rect.top < window.innerHeight * 0.82 && rect.bottom > 80;
+        showcase.classList.toggle("is-open", shouldOpen);
+      };
+      window.addEventListener("scroll", updateCollectionOpenState, { passive: true });
+      updateCollectionOpenState();
+    }
+  }
+
+  function initScrollReveals() {
+    const reveals = [...document.querySelectorAll("[data-reveal]")];
+    if ("IntersectionObserver" in window && reveals.length) {
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        }
+      }, { threshold: 0.1 });
+      reveals.forEach((el) => observer.observe(el));
+    } else {
+      reveals.forEach((el) => el.classList.add("is-visible"));
+    }
+  }
+
+  function getHugPointsState() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("cokitomi_hug_points") || "{}");
+      return {
+        points: Number.isFinite(Number(raw.points)) ? Number(raw.points) : 0,
+        welcomeClaimed: Boolean(raw.welcomeClaimed),
+        reminderClaimed: Boolean(raw.reminderClaimed),
+        promoOptIn: Boolean(raw.promoOptIn),
+      };
+    } catch {
+      return { points: 0, welcomeClaimed: false, reminderClaimed: false, promoOptIn: false };
+    }
+  }
+
+  function saveHugPointsState(next) {
+    try { localStorage.setItem("cokitomi_hug_points", JSON.stringify(next)); } catch {}
+  }
+
+  function refreshRewardsUI() {
+    const state = getHugPointsState();
+    const valEl = document.getElementById("rewardsBalanceValue");
+    const subEl = document.getElementById("rewardsBalanceSub");
+    if (valEl) valEl.textContent = `${state.points.toLocaleString()} pts`;
+    if (subEl) {
+      subEl.textContent = state.points >= 500
+        ? "You have enough Hug Points to unlock a reward on your next order!"
+        : state.welcomeClaimed
+          ? `Earn ${500 - state.points} more pts (about $${Math.ceil((500 - state.points) / 10)} in orders) to unlock your $5 Off Reward.`
+          : "Sign in or create an account to claim +100 Welcome Bonus Points.";
+    }
+    document.querySelectorAll("[data-reward-pts]").forEach((btn) => {
+      const req = Number(btn.dataset.rewardPts || 0);
+      btn.textContent = state.points >= req ? `Unlocked (${req} pts)` : `Need ${req - state.points} more pts`;
+    });
+  }
+
+  function initRewardsTiers() {
+    document.getElementById("rewardsTiers")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-reward-pts]");
+      if (!btn) return;
+      const req = Number(btn.dataset.rewardPts || 0);
+      const label = btn.dataset.rewardLabel || "Reward";
+      const state = getHugPointsState();
+      if (state.points >= req) {
+        btn.textContent = `${label} Ready at Checkout ✓`;
+      } else {
+        document.getElementById("openAuthModalBtn")?.click();
+      }
+    });
+    refreshRewardsUI();
+  }
+
+  function initWelcomeAuthModal() {
+    const backdrop = document.getElementById("welcomeAuthModal");
+    const openBtn = document.getElementById("openAuthModalBtn");
+    const closeBtn = document.getElementById("closeAuthModalBtn");
+    const guestBtn = document.getElementById("continueAsGuestBtn");
+    const form = document.getElementById("welcomeAuthForm");
+    const msgEl = document.getElementById("welcomeAuthMsg");
+    const submitBtn = document.getElementById("welcomeAuthSubmitBtn");
+    const optInBox = document.getElementById("authPromoOptIn");
+    const tabs = [...document.querySelectorAll("[data-auth-mode]")];
+    if (!backdrop || !form) return;
+
+    let mode = "signup";
+
+    function openModal() {
+      backdrop.classList.add("is-open");
+      backdrop.setAttribute("aria-hidden", "false");
+    }
+
+    function closeModal() {
+      backdrop.classList.remove("is-open");
+      backdrop.setAttribute("aria-hidden", "true");
+      try { sessionStorage.setItem("cokitomi_auth_prompted", "1"); } catch {}
+    }
+
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        mode = tab.dataset.authMode === "signin" ? "signin" : "signup";
+        tabs.forEach((t) => t.classList.toggle("is-active", t === tab));
+        submitBtn.textContent = mode === "signup"
+          ? "Create Account & Claim +100 Pts →"
+          : "Sign In to My Account →";
+        msgEl.textContent = "";
+      });
+    });
+
+    openBtn?.addEventListener("click", openModal);
+    closeBtn?.addEventListener("click", closeModal);
+    guestBtn?.addEventListener("click", closeModal);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("welcomeAuthEmail").value.trim();
+      const password = document.getElementById("welcomeAuthPassword").value;
+      const promoOptIn = Boolean(optInBox?.checked);
+      const sb = window.cokitomiSupabase;
+
+      msgEl.textContent = mode === "signup" ? "Creating your COKITOMI account…" : "Signing you in…";
+
+      if (sb?.auth) {
+        const res = mode === "signup"
+          ? await sb.auth.signUp({ email, password, options: { data: { promo_notifications: promoOptIn } } })
+          : await sb.auth.signInWithPassword({ email, password });
+        if (res.error) {
+          msgEl.textContent = res.error.message;
+          return;
+        }
+      }
+
+      const pts = getHugPointsState();
+      if (!pts.welcomeClaimed) {
+        pts.points += 100;
+        pts.welcomeClaimed = true;
+      }
+      pts.promoOptIn = promoOptIn;
+      saveHugPointsState(pts);
+      refreshRewardsUI();
+
+      msgEl.textContent = mode === "signup"
+        ? "Welcome to COKITOMI! +100 Hug Points added to your balance."
+        : "Signed in! Your Hug Points & reminders are ready.";
+      window.setTimeout(closeModal, 1100);
+    });
+
+    // Pop up immediately after the intro finishes (if not already signed in or dismissed this session)
+    async function schedulePostIntroOpen() {
+      let alreadySignedIn = false;
+      try {
+        const { data } = await (window.cokitomiSupabase?.auth?.getSession() || Promise.resolve({ data: {} }));
+        alreadySignedIn = Boolean(data?.session?.user);
+      } catch {}
+      if (alreadySignedIn) return;
+      try {
+        if (sessionStorage.getItem("cokitomi_auth_prompted") === "1") return;
+      } catch {}
+
+      const introEl = document.querySelector(".cokitomi-intro");
+      if (!introEl) {
+        window.setTimeout(openModal, 450);
+        return;
+      }
+      const observer = new MutationObserver(() => {
+        if (!document.body.contains(introEl) || introEl.classList.contains("is-leaving")) {
+          observer.disconnect();
+          window.setTimeout(openModal, 550);
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    }
+
+    void schedulePostIntroOpen();
+  }
+
+  function initGiftConcierge() {
+    const fab = document.getElementById("conciergeFab");
+    const panel = document.getElementById("conciergePanel");
+    const closeBtn = document.getElementById("conciergeCloseBtn");
+    const messagesHost = document.getElementById("conciergeMessages");
+    const form = document.getElementById("conciergeForm");
+    const input = document.getElementById("conciergeInput");
+    const chips = document.getElementById("conciergeChips");
+    const remBox = document.getElementById("conciergeReminderBox");
+    const remList = document.getElementById("remSavedList");
+    if (!fab || !panel || !messagesHost || !form) return;
+
+    const money = (v) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(v || 0));
+
+    function appendMessage(text, isUser = false, recommendation = null) {
+      const bubble = document.createElement("div");
+      bubble.className = `chat-msg ${isUser ? "is-user" : "is-bot"}`;
+      const p = document.createElement("div");
+      p.textContent = text;
+      bubble.append(p);
+
+      if (Array.isArray(recommendation?.bundles)) {
+        const list = document.createElement("div");
+        list.className = "chat-bundle-list";
+        for (const bundle of recommendation.bundles) {
+          const card = document.createElement("div");
+          card.className = "chat-bundle-card";
+          const head = document.createElement("div");
+          head.className = "chat-bundle-head";
+          const title = document.createElement("strong");
+          title.textContent = bundle.name;
+          const price = document.createElement("span");
+          price.textContent = money(bundle.total);
+          head.append(title, price);
+
+          const itemsText = document.createElement("small");
+          itemsText.textContent = bundle.includes;
+          const worth = document.createElement("div");
+          worth.className = "chat-bundle-worth";
+          worth.textContent = bundle.worthIt;
+
+          const addBundleBtn = document.createElement("button");
+          addBundleBtn.type = "button";
+          addBundleBtn.className = "chat-mini-btn";
+          addBundleBtn.textContent = "Add Bundle to Bag →";
+          addBundleBtn.addEventListener("click", () => {
+            for (const pid of bundle.productIds) {
+              const trigger = document.createElement("button");
+              trigger.type = "button";
+              trigger.hidden = true;
+              trigger.dataset.addToBag = String(pid);
+              document.body.append(trigger);
+              trigger.click();
+              trigger.remove();
+            }
+            addBundleBtn.textContent = "Bundle Added ✓";
+          });
+
+          card.append(head, itemsText, worth, addBundleBtn);
+          list.append(card);
+        }
+        bubble.append(list);
+      }
+
+      if (recommendation?.product) {
+        const prod = recommendation.product;
+        const card = document.createElement("div");
+        card.className = "chat-rec-card";
+        const img = document.createElement("img");
+        img.src = prod.image;
+        img.alt = prod.name;
+        const info = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = prod.name;
+        const price = document.createElement("span");
+        price.textContent = money(prod.price);
+        const actions = document.createElement("div");
+        actions.className = "chat-rec-actions";
+
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "chat-mini-btn";
+        addBtn.dataset.addToBag = String(prod.id);
+        addBtn.textContent = "Add to Bag";
+
+        const viewLink = document.createElement("a");
+        viewLink.className = "chat-mini-btn is-ghost";
+        viewLink.href = `shop.html?collection=${encodeURIComponent(recommendation.collectionId)}`;
+        viewLink.textContent = "Collection →";
+
+        actions.append(addBtn, viewLink);
+        info.append(title, price, actions);
+        card.append(img, info);
+        bubble.append(card);
+      }
+
+      messagesHost.append(bubble);
+      messagesHost.scrollTop = messagesHost.scrollHeight;
+    }
+
+    function recommendFromCatalog(query) {
+      const q = query.toLowerCase();
+      const products = window.COKITOMI_PRODUCTS || [];
+      const findProd = (id, fallbackIdx = 0) => products.find((p) => p.id === id) || products[fallbackIdx] || null;
+      const sumPrices = (ids) => ids.reduce((s, id) => s + Number(findProd(id)?.price || 0), 0);
+
+      if (/bundle|package|combo|set|budget|price range|under|worth/.test(q)) {
+        return {
+          reply: "Here are 3 curated COKITOMI Gift Bundles by price range — each combines complementary bears & unlocks extra Hug Points or Free US Shipping:",
+          recommendation: {
+            bundles: [
+              {
+                name: "Sweet Starter Bundle",
+                total: sumPrices([1, 2]) || 69.98,
+                includes: "Amigo Classic Teddy + Rose Hug Teddy",
+                worthIt: "Why it's worth it: 2 bears for under $70 + earns ~700 Hug Points ($5 Off next order).",
+                productIds: [1, 2],
+              },
+              {
+                name: "Romantic Cloud Bundle",
+                total: sumPrices([2, 3]) || 84.98,
+                includes: "Rose Hug Teddy + Cuddle Cloud Bear",
+                worthIt: "Why it's worth it: Unlocks FREE US Shipping ($75+) & earns ~850 Hug Points.",
+                productIds: [2, 3],
+              },
+              {
+                name: "Grand Milestone Bundle",
+                total: sumPrices([1, 2, 3]) || 114.97,
+                includes: "Amigo Classic + Rose Hug + Cuddle Cloud Bear",
+                worthIt: "Why it's worth it: Full 3-bear surprise, FREE US Shipping & 1,150+ Hug Points ($12 Off unlocked!).",
+                productIds: [1, 2, 3],
+              },
+            ],
+          },
+        };
+      }
+
+      if (/remind|date|forget|calendar|remember/.test(q)) {
+        remBox.hidden = false;
+        return {
+          reply: "I opened our Date Reminder tool below! Save your partner's or loved one's date, download a calendar alert, and earn +50 Hug Points.",
+          recommendation: null,
+        };
+      }
+      if (/spouse|wife|husband|partner|romantic|girlfriend|boyfriend|valentine|love|rose/.test(q)) {
+        return {
+          reply: "For your partner, our Rose Hug Teddy or Blush Heart Teddy is our most loved romantic surprise — warm, timeless, and PriceGuard verified:",
+          recommendation: { product: findProd(2, 1), collectionId: "rose-teddy-bears" },
+        };
+      }
+      if (/anniversary|milestone|year/.test(q)) {
+        return {
+          reply: "To celebrate an anniversary, Blush Heart Teddy pairs soft blush warmth with an unforgettable keepsake feel:",
+          recommendation: { product: findProd(4, 3), collectionId: "anniversary-gifts" },
+        };
+      }
+      if (/birthday|bday|friend|mom|sister/.test(q)) {
+        return {
+          reply: "For a birthday surprise that brings an instant smile, Amigo Classic Teddy is our #1 birthday gift pick:",
+          recommendation: { product: findProd(1, 0), collectionId: "birthday-gifts" },
+        };
+      }
+      if (/big|giant|huge|cozy|cuddle|cloud/.test(q)) {
+        return {
+          reply: "If you want a big, cozy hug they can sink into, Cuddle Cloud Bear is our softest oversized companion:",
+          recommendation: { product: findProd(3, 2), collectionId: "giant-teddy-bears" },
+        };
+      }
+      return {
+        reply: "Not sure where to start? Amigo Classic Teddy is our most gifted bestseller — or tap 'Remind me of a date' so you never miss a special day:",
+        recommendation: { product: findProd(1, 0), collectionId: "best-sellers" },
+      };
+    }
+
+    function loadReminders() {
+      try {
+        const list = JSON.parse(localStorage.getItem("cokitomi_date_reminders") || "[]");
+        return Array.isArray(list) ? list : [];
+      } catch { return []; }
+    }
+
+    function downloadIcs(rem) {
+      const ymd = String(rem.date || "").replaceAll("-", "");
+      if (!/^\d{8}$/.test(ymd)) return;
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//COKITOMI.SHOP//Gift Reminder//EN",
+        "BEGIN:VEVENT",
+        `UID:cokitomi-${ymd}-${Date.now()}@cokitomi.shop`,
+        `DTSTAMP:${ymd}T090000Z`,
+        `DTSTART;VALUE=DATE:${ymd}`,
+        `SUMMARY:COKITOMI Reminder: ${rem.person}'s ${rem.occasion}`,
+        "DESCRIPTION:Time to surprise them with a thoughtful COKITOMI teddy bear gift at https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n");
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cokitomi-${rem.occasion.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function renderReminders() {
+      if (!remList) return;
+      const reminders = loadReminders();
+      remList.replaceChildren();
+      for (const rem of reminders.slice(0, 4)) {
+        const row = document.createElement("div");
+        row.className = "concierge-saved-item";
+        const daysLeft = Math.ceil((Date.parse(`${rem.date}T00:00:00`) - Date.now()) / 86_400_000);
+        const label = document.createElement("span");
+        label.textContent = `${rem.person} · ${rem.occasion} (${rem.date}${Number.isFinite(daysLeft) && daysLeft >= 0 ? ` · in ${daysLeft}d` : ""})`;
+        const calBtn = document.createElement("button");
+        calBtn.type = "button";
+        calBtn.className = "chat-mini-btn is-ghost";
+        calBtn.textContent = "Add to Calendar";
+        calBtn.addEventListener("click", () => downloadIcs(rem));
+        row.append(label, calBtn);
+        remList.append(row);
+      }
+    }
+
+    remBox?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const person = document.getElementById("remPerson").value.trim();
+      const occasion = document.getElementById("remOccasion").value;
+      const date = document.getElementById("remDate").value;
+      if (!person || !date) return;
+      const list = loadReminders();
+      list.unshift({ person, occasion, date });
+      try { localStorage.setItem("cokitomi_date_reminders", JSON.stringify(list.slice(0, 12))); } catch {}
+      const pts = getHugPointsState();
+      if (!pts.reminderClaimed) {
+        pts.points += 50;
+        pts.reminderClaimed = true;
+        saveHugPointsState(pts);
+        refreshRewardsUI();
+      }
+      renderReminders();
+      remBox.reset();
+      appendMessage(`Saved! I'll remember ${person}'s ${occasion} on ${date}. You can also click "Add to Calendar" so your phone alerts you ahead of time.`);
+    });
+
+    function toggleConcierge(forceOpen) {
+      const open = typeof forceOpen === "boolean" ? forceOpen : !panel.classList.contains("is-open");
+      panel.classList.toggle("is-open", open);
+      panel.setAttribute("aria-hidden", String(!open));
+      if (open && !messagesHost.children.length) {
+        appendMessage("Hi! I'm your COKITOMI Gift Concierge. Tell me who you're surprising (partner, birthday, anniversary) or save an important date so you never forget!");
+      }
+    }
+
+    fab.addEventListener("click", () => toggleConcierge());
+    closeBtn?.addEventListener("click", () => toggleConcierge(false));
+
+    chips?.addEventListener("click", (e) => {
+      const chip = e.target.closest(".chat-chip");
+      if (!chip) return;
+      if (chip.dataset.toggleReminder) {
+        remBox.hidden = !remBox.hidden;
+        if (!remBox.hidden) renderReminders();
+        return;
+      }
+      const prompt = chip.dataset.prompt || "";
+      if (!prompt) return;
+      appendMessage(prompt, true);
+      const res = recommendFromCatalog(prompt);
+      appendMessage(res.reply, false, res.recommendation);
+    });
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      appendMessage(text, true);
+      const res = recommendFromCatalog(text);
+      appendMessage(res.reply, false, res.recommendation);
+    });
+
+    renderReminders();
+  }
+
+  initScrollStory();
+  initCollectionsNavigator();
+  initScrollReveals();
+  initRewardsTiers();
+  initWelcomeAuthModal();
+  initGiftConcierge();
+})();
