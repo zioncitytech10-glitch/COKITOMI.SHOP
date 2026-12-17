@@ -575,9 +575,6 @@
 
   function initIntro() {
     if (page !== "home") return;
-    const forceIntro = new URLSearchParams(window.location.search).get("intro") === "1";
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    if (reducedMotion && !forceIntro) return;
 
     const overlay = document.createElement("div");
     overlay.className = "cokitomi-intro";
