@@ -48,7 +48,9 @@ const field = (name, label, value = "", type = "text", required = false) => {
     input.step = name === "stock_quantity" ? "1" : "0.01";
   }
 
-  wrapper.append(input);
+  const errorEl = make("small", "admin-field-error");
+  errorEl.setAttribute("role", "alert");
+  wrapper.append(input, errorEl);
   return wrapper;
 };
 
@@ -83,16 +85,45 @@ function createProductForm(api, onSuccess) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
 
+    form.querySelectorAll(".admin-field-error").forEach((el) => { el.textContent = ""; });
+    const setFieldError = (fieldName, msg) => {
+      const inp = form.querySelector(`[name="${fieldName}"]`);
+      const err = inp?.parentElement?.querySelector(".admin-field-error");
+      if (err) err.textContent = msg;
+      inp?.focus();
+    };
+
     const data = new FormData(form);
     const stock = String(data.get("stock_quantity") || "").trim();
+    const nameVal = String(data.get("name") || "").trim();
+    const slugVal = String(data.get("slug") || "").trim();
+    const priceVal = Number(data.get("price"));
+    const imageUrlVal = String(data.get("image_url") || "").trim();
+
+    if (!nameVal) {
+      setFieldError("name", "Product name is required.");
+      return;
+    }
+    if (!slugVal || !/^[a-z0-9-]+$/i.test(slugVal)) {
+      setFieldError("slug", "Slug must use only letters, numbers, and hyphens.");
+      return;
+    }
+    if (!Number.isFinite(priceVal) || priceVal <= 0) {
+      setFieldError("price", "Retail price must be greater than $0.00.");
+      return;
+    }
+    if (imageUrlVal && !/^https:\/\//i.test(imageUrlVal)) {
+      setFieldError("image_url", "Image URL must start with https://.");
+      return;
+    }
 
     const product = {
-      name: String(data.get("name")).trim(),
-      slug: String(data.get("slug")).trim(),
-      price: Number(data.get("price")),
+      name: nameVal,
+      slug: slugVal.toLowerCase(),
+      price: priceVal,
       currency: "USD",
       stock_quantity: stock ? Number(stock) : null,
-      image_url: String(data.get("image_url")).trim() || null,
+      image_url: imageUrlVal || null,
       gallery_urls: splitLines(data.get("gallery_urls")),
       collection_ids: splitLines(data.get("collection_ids")),
       description: String(data.get("description")),
@@ -340,6 +371,8 @@ export async function renderProductsView(host, api, options = {}) {
     host.append(invGrid);
 
     let stockFilter = "all";
+    let currentPage = 1;
+    const PAGE_SIZE = 12;
     const filterBar = make("div", "admin-filter-pills");
     for (const [key, label] of [
       ["all", "All products"],
@@ -352,6 +385,7 @@ export async function renderProductsView(host, api, options = {}) {
       btn.type = "button";
       btn.addEventListener("click", () => {
         stockFilter = key;
+        currentPage = 1;
         filterBar.querySelectorAll("button").forEach((b) => b.classList.remove("is-selected-pill"));
         btn.classList.add("is-selected-pill");
         draw();
@@ -361,10 +395,12 @@ export async function renderProductsView(host, api, options = {}) {
     host.append(filterBar);
 
     const list = make("div", "admin-product-list");
-    host.append(list);
+    const pager = make("div", "admin-pagination");
+    host.append(list, pager);
 
     const draw = () => {
       list.replaceChildren();
+      pager.replaceChildren();
 
       const query = search.value.trim().toLowerCase();
 
@@ -385,17 +421,51 @@ export async function renderProductsView(host, api, options = {}) {
         return;
       }
 
-      for (const product of filtered) {
-        list.append(renderProduct(product, api, () => renderProductsView(host, api)));
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const startIdx = (currentPage - 1) * PAGE_SIZE;
+      const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+      for (const product of pageItems) {
+        list.append(renderProduct(product, api, () => renderProductsView(host, api, options)));
       }
+
+      const info = make("span", "record-meta", `Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${filtered.length} products (Page ${currentPage} of ${totalPages})`);
+      const prevBtn = make("button", "quiet-button", "← Previous");
+      prevBtn.type = "button";
+      prevBtn.disabled = currentPage <= 1;
+      prevBtn.addEventListener("click", () => {
+        if (currentPage > 1) {
+          currentPage -= 1;
+          draw();
+        }
+      });
+      const nextBtn = make("button", "quiet-button", "Next →");
+      nextBtn.type = "button";
+      nextBtn.disabled = currentPage >= totalPages;
+      nextBtn.addEventListener("click", () => {
+        if (currentPage < totalPages) {
+          currentPage += 1;
+          draw();
+        }
+      });
+      pager.append(info, prevBtn, nextBtn);
     };
 
-    search.addEventListener("input", draw);
+    search.addEventListener("input", () => {
+      currentPage = 1;
+      draw();
+    });
     draw();
 
   } catch (error) {
     notice.textContent = error.message;
   }
+}
+
+function makeLetterTile(name) {
+  const initial = String(name || "C").trim().charAt(0).toUpperCase() || "C";
+  return make("div", "admin-record-letter-tile", initial);
 }
 
 function renderProduct(product, api, refresh) {
@@ -407,8 +477,14 @@ function renderProduct(product, api, refresh) {
     const image = make("img", "admin-record-image");
     image.src = product.image_url;
     image.alt = product.name || "Product image";
+    image.referrerPolicy = "no-referrer";
     image.loading = "lazy";
+    image.addEventListener("error", () => {
+      image.replaceWith(makeLetterTile(product.name));
+    }, { once: true });
     head.append(image);
+  } else {
+    head.append(makeLetterTile(product.name));
   }
 
   const summary = make("div", "admin-record-summary");

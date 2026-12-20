@@ -45,7 +45,9 @@ export async function renderDiscountsView(host, api) {
   valInput.min = "0.01";
   valInput.name = "discount_value";
   valInput.required = true;
-  valWrap.append(valInput);
+  const valError = make("small", "admin-field-error");
+  valError.setAttribute("role", "alert");
+  valWrap.append(valInput, valError);
 
   const minWrap = make("label", "admin-field");
   minWrap.append(make("span", "", "Minimum Subtotal (USD)"));
@@ -119,16 +121,31 @@ export async function renderDiscountsView(host, api) {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    valError.textContent = "";
+    const fd = new FormData(form);
+    const discountType = String(fd.get("discount_type"));
+    const discountValue = Number(fd.get("discount_value"));
+
+    if (!Number.isFinite(discountValue) || discountValue <= 0) {
+      valError.textContent = "Enter a valid discount amount greater than 0.";
+      valInput.focus();
+      return;
+    }
+    if (discountType === "percent" && discountValue > 50) {
+      valError.textContent = "Percentage discounts cannot exceed 50%.";
+      valInput.focus();
+      return;
+    }
+
     createBtn.disabled = true;
     discountNotice.textContent = "Creating…";
-    const fd = new FormData(form);
     try {
       await api("/api/admin/discounts", {
         method: "POST",
         body: JSON.stringify({
           code: String(fd.get("code") || "").trim().toUpperCase(),
-          discount_type: String(fd.get("discount_type")),
-          discount_value: Number(fd.get("discount_value")),
+          discount_type: discountType,
+          discount_value: discountValue,
           min_subtotal: Number(fd.get("min_subtotal") || 0),
           description: String(fd.get("description") || "").trim() || null,
         }),
