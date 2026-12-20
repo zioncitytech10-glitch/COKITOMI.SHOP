@@ -9,6 +9,7 @@ import { PriceGuard } from "./cse/price-guard.js";
 import { FraudMonitor } from "./cse/fraud-monitor.js";
 import { PayGuard } from "./cse/pay-guard.js";
 import { OrderGuard } from "./cse/order-guard.js";
+import { OrderNotifier } from "./notifier.js";
 import { SupabaseService } from "./supabase.js";
 import { runConnectivityDiagnostic } from "./diagnostics.js";
 import { MetaMarketingClient } from "./marketing/meta-client.js";
@@ -78,6 +79,14 @@ const payGuard = new PayGuard({
 const orderGuard = new OrderGuard({
   supabase,
   aliexpress,
+});
+
+const notifier = new OrderNotifier({
+  resendApiKey: config.resendApiKey,
+  alertEmail: config.orderAlertEmail,
+  fromEmail: config.orderFromEmail,
+  webhookUrl: config.orderAlertWebhookUrl,
+  storefrontBaseUrl: config.storefrontBaseUrl,
 });
 
 const metaMarketing = new MetaMarketingClient({
@@ -393,6 +402,44 @@ const server = createServer(async (req, res) => {
           route: url.pathname,
           details: { orderNumber: outcome.order.order_number, total: Number(outcome.order.total) },
         });
+        void notifier.notifyOrderEvent({ kind: "paid_sale", order: outcome.order });
+
+        // Automated AliExpress dropship submission when enabled and cleared by FraudMonitor
+        if (config.aliexpressOrderingEnabled && outcome.order.fraud_decision === "allow") {
+          void (async () => {
+            try {
+              const fullOrder = await supabase.getOrder(outcome.order.id);
+              const items = fullOrder?.items || [];
+              if (!items.length) return;
+              const aeOrder = await aliexpress.placeDropshipOrder({
+                shippingAddress: fullOrder.shipping_address || {},
+                items: items.map((it) => ({
+                  supplierProductId: it.supplier_product_id || it.cj_product_id,
+                  skuAttr: it.supplier_variant_id || it.cj_variant_id || undefined,
+                  quantity: Number(it.quantity || 1),
+                })).filter((it) => it.supplierProductId),
+                orderMemo: `COKITOMI ${fullOrder.order_number}`,
+              });
+              const supplierOrderId = Array.isArray(aeOrder?.order_list) ? String(aeOrder.order_list[0] || "") : String(aeOrder?.order_id || "");
+              await orderGuard.updateOrderByAdmin(fullOrder.id, {
+                status: "submitted_to_supplier",
+                supplier_order_id: supplierOrderId || null,
+              });
+              void notifier.notifyOrderEvent({
+                kind: "supplier_submitted",
+                order: { ...fullOrder, status: "submitted_to_supplier" },
+                note: supplierOrderId ? `AliExpress Order ID: ${supplierOrderId}` : "Submitted to AliExpress.",
+              });
+            } catch (err) {
+              await orderGuard.updateOrderByAdmin(outcome.order.id, { status: "fulfillment_error" }).catch(() => {});
+              void notifier.notifyOrderEvent({
+                kind: "fulfillment_error",
+                order: { ...outcome.order, status: "fulfillment_error" },
+                note: err?.message || "Automated AliExpress order submission failed.",
+              });
+            }
+          })();
+        }
       }
       return send(res, 200, { received: true, duplicate: Boolean(outcome.duplicate) });
     }
@@ -963,8 +1010,26 @@ const server = createServer(async (req, res) => {
             meta: { configured: metaStatus.configured, connected: metaStatus.connected, readOnly: metaStatus.readOnlyMode },
             tiktok: { configured: tiktokStatus.configured, connected: tiktokStatus.connected, readOnly: tiktokStatus.readOnlyMode },
             webAnalytics: { configured: true, provider: config.analyticsProvider || "cokitomi_first_party" },
+            notifications: notifier.getStatus(),
           },
         });
+      }
+
+      // Send a test order/sale email notification
+      if (req.method === "POST" && url.pathname === "/api/admin/settings/test-email") {
+        const result = await notifier.notifyOrderEvent({
+          kind: "paid_sale",
+          order: {
+            id: "test-alert",
+            order_number: "COK-TEST-0001",
+            email: admin.email || "owner@cokitomi.shop",
+            status: "paid",
+            currency: "USD",
+            total: 49.99,
+          },
+          note: "This is a test sale alert from COKITOMI Admin → Security & Settings.",
+        });
+        return send(res, 200, { sent: Boolean(result.emailSent), reason: result.skippedReason || null });
       }
 
       // Read-only customer management
@@ -1437,6 +1502,15 @@ server.listen(
         port: config.port,
       }),
     );
+
+    // Scheduled 6-hour AliExpress inventory sync when connected
+    if (aliexpress.isConfigured()) {
+      const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+      const timer = setInterval(() => {
+        void aliexpressDiscovery.syncInventory?.().catch(() => {});
+      }, SIX_HOURS_MS);
+      if (typeof timer.unref === "function") timer.unref();
+    }
   },
 );
 

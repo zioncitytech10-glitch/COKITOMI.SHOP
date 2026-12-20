@@ -64,6 +64,7 @@ export async function renderSecurityView(host, api) {
         ["Meta Marketing API", `Mode: ${i.meta?.readOnly === false ? "Read/Write" : "Read-only"}`, Boolean(i.meta?.connected), i.meta?.connected ? "Connected" : i.meta?.configured ? "Ready for OAuth" : "Awaiting App Keys"],
         ["TikTok Marketing API", `Mode: ${i.tiktok?.readOnly === false ? "Read/Write" : "Read-only"}`, Boolean(i.tiktok?.connected), i.tiktok?.connected ? "Connected" : i.tiktok?.configured ? "Ready for OAuth" : "Awaiting App Keys"],
         ["Website Traffic Analytics", `Provider: ${i.webAnalytics?.provider || "cokitomi_first_party"} (First-party telemetry)`, i.webAnalytics?.configured !== false, i.webAnalytics?.configured !== false ? "Connected" : "Not configured"],
+        ["Order & Sale Email Alerts", i.notifications?.emailConfigured ? "Instant Resend email alerts on new orders & paid sales" : "Set RESEND_API_KEY & ORDER_ALERT_EMAIL on Render to receive order emails", Boolean(i.notifications?.emailConfigured), i.notifications?.emailConfigured ? "Active" : "Awaiting Keys"],
       ];
       for (const [title, desc, ok, stateLabel] of rows) {
         const row = make("div", "supplier-variant");
@@ -73,6 +74,24 @@ export async function renderSecurityView(host, api) {
         intGrid.append(row);
       }
       intCard.append(intGrid);
+
+      const testEmailBtn = make("button", "quiet-button", "Send Test Order Email");
+      testEmailBtn.type = "button";
+      const testEmailStatus = make("p", "admin-notice");
+      testEmailStatus.setAttribute("role", "status");
+      testEmailBtn.addEventListener("click", async () => {
+        testEmailBtn.disabled = true;
+        testEmailStatus.textContent = "Sending test order email…";
+        try {
+          const out = await api("/api/admin/settings/test-email", { method: "POST" });
+          testEmailStatus.textContent = out?.sent ? "Test order email sent!" : (out?.reason || "Email keys not configured on server yet.");
+        } catch (err) {
+          testEmailStatus.textContent = err.message;
+        } finally {
+          testEmailBtn.disabled = false;
+        }
+      });
+      intCard.append(testEmailBtn, testEmailStatus);
 
       statusHost.append(cseCard, intCard);
     } catch (err) {

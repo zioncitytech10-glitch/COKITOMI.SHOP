@@ -25,6 +25,12 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: ORDER_ALERT_EMAIL
+        sync: false
+      - key: ORDER_FROM_EMAIL
+        value: COKITOMI Orders <orders@cokitomi.shop>
       - key: STOREFRONT_BASE_URL
         value: https://zioncitytech10-glitch.github.io/COKITOMI.SHOP
       - key: CJ_API_KEY
