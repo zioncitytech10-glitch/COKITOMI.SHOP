@@ -181,6 +181,13 @@ function renderInventorySubView(host, products, api, refresh) {
     make("p", "section-copy", "Monitor stock thresholds, out-of-stock SKUs, and update unit counts directly.")
   );
 
+  let includeInactive = false;
+  const toggleLabel = make("label", "admin-checkbox");
+  const toggleBox = make("input");
+  toggleBox.type = "checkbox";
+  toggleLabel.append(toggleBox, make("span", "", "Include inactive / archived SKUs"));
+  wrap.append(toggleLabel);
+
   const tableWrap = make("div", "table-wrap");
   const table = make("table", "admin-table");
   const thead = make("thead");
@@ -191,62 +198,72 @@ function renderInventorySubView(host, products, api, refresh) {
   thead.append(hr);
   const tbody = make("tbody");
 
-  for (const p of products) {
-    const tr = make("tr");
-    const qty = p.stock_quantity;
-    const isNull = qty === null || qty === undefined;
-    const numQty = isNull ? 0 : Number(qty);
-    const statusText = isNull ? "Unverified" : numQty === 0 ? "Out of stock" : numQty <= 10 ? "Low stock" : "Healthy";
-    const statusCls = isNull ? "status-badge" : numQty === 0 ? "status-badge status-cancelled" : numQty <= 10 ? "status-badge status-pending" : "status-badge status-paid";
+  const drawRows = () => {
+    tbody.replaceChildren();
+    const list = includeInactive ? products : products.filter((p) => p.is_active === true);
+    for (const p of list) {
+      const tr = make("tr");
+      const qty = p.stock_quantity;
+      const isNull = qty === null || qty === undefined;
+      const numQty = isNull ? 0 : Number(qty);
+      const statusText = isNull ? "Unverified" : numQty === 0 ? "Out of stock" : numQty <= 10 ? "Low stock" : "Healthy";
+      const statusCls = isNull ? "status-badge" : numQty === 0 ? "status-badge status-cancelled" : numQty <= 10 ? "status-badge status-pending" : "status-badge status-paid";
 
-    const nameCell = make("td");
-    nameCell.append(make("strong", "", p.name), make("div", "record-meta", p.slug));
+      const nameCell = make("td");
+      nameCell.append(make("strong", "", p.name), make("div", "record-meta", p.slug));
 
-    const visCell = make("td");
-    visCell.append(make("span", `status-badge ${p.is_active ? "status-paid" : ""}`, p.is_active ? "Active" : "Draft"));
+      const visCell = make("td");
+      visCell.append(make("span", `status-badge ${p.is_active ? "status-paid" : ""}`, p.is_active ? "Active" : "Draft"));
 
-    const stockCell = make("td");
-    stockCell.append(make("strong", "", isNull ? "Unverified" : `${numQty} units`));
+      const stockCell = make("td");
+      stockCell.append(make("strong", "", isNull ? "Unverified" : `${numQty} units`));
 
-    const statusCell = make("td");
-    statusCell.append(make("span", statusCls, statusText));
+      const statusCell = make("td");
+      statusCell.append(make("span", statusCls, statusText));
 
-    const actionCell = make("td");
-    const inlineForm = make("form", "inline-stock-form");
-    const input = make("input", "inline-stock-input");
-    input.type = "number";
-    input.min = "0";
-    input.step = "1";
-    input.value = isNull ? "" : String(numQty);
-    input.placeholder = "Qty";
-    input.setAttribute("aria-label", `Stock for ${p.name}`);
-    const saveBtn = make("button", "quiet-button", "Update");
-    saveBtn.type = "submit";
-    inlineForm.append(input, saveBtn);
+      const actionCell = make("td");
+      const inlineForm = make("form", "inline-stock-form");
+      const input = make("input", "inline-stock-input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "1";
+      input.value = isNull ? "" : String(numQty);
+      input.placeholder = "Qty";
+      input.setAttribute("aria-label", `Stock for ${p.name}`);
+      const saveBtn = make("button", "quiet-button", "Update");
+      saveBtn.type = "submit";
+      inlineForm.append(input, saveBtn);
 
-    inlineForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      saveBtn.disabled = true;
-      saveBtn.textContent = "Saving…";
-      try {
-        const val = input.value.trim();
-        await api(`/api/admin/products/${encodeURIComponent(p.id)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ stock_quantity: val === "" ? null : Number(val) }),
-        });
-        await refresh();
-      } catch (err) {
-        saveBtn.textContent = "Retry";
-        saveBtn.disabled = false;
-        window.alert(err.message);
-      }
-    });
-    actionCell.append(inlineForm);
+      inlineForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving…";
+        try {
+          const val = input.value.trim();
+          await api(`/api/admin/products/${encodeURIComponent(p.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ stock_quantity: val === "" ? null : Number(val) }),
+          });
+          await refresh();
+        } catch (err) {
+          saveBtn.textContent = "Retry";
+          saveBtn.disabled = false;
+          window.alert(err.message);
+        }
+      });
+      actionCell.append(inlineForm);
 
-    tr.append(nameCell, visCell, stockCell, statusCell, actionCell);
-    tbody.append(tr);
-  }
+      tr.append(nameCell, visCell, stockCell, statusCell, actionCell);
+      tbody.append(tr);
+    }
+  };
 
+  toggleBox.addEventListener("change", () => {
+    includeInactive = toggleBox.checked;
+    drawRows();
+  });
+
+  drawRows();
   table.append(thead, tbody);
   tableWrap.append(table);
   wrap.append(tableWrap);
@@ -389,7 +406,7 @@ export async function renderProductsView(host, api, options = {}) {
     }
     host.append(invGrid);
 
-    let stockFilter = "all";
+    let stockFilter = "active";
     let currentPage = 1;
     const PAGE_SIZE = 12;
     const filterBar = make("div", "admin-filter-pills");
