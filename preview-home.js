@@ -547,18 +547,42 @@
           const addBundleBtn = document.createElement("button");
           addBundleBtn.type = "button";
           addBundleBtn.className = "chat-mini-btn";
-          addBundleBtn.textContent = "Add Bundle to Bag →";
+          addBundleBtn.textContent = "Select Bundle & Go to Bag →";
           addBundleBtn.addEventListener("click", () => {
-            for (const pid of bundle.productIds) {
-              const trigger = document.createElement("button");
-              trigger.type = "button";
-              trigger.hidden = true;
-              trigger.dataset.addToBag = String(pid);
-              document.body.append(trigger);
-              trigger.click();
-              trigger.remove();
+            const itemsToAdd = Array.isArray(bundle.items) && bundle.items.length
+              ? bundle.items
+              : (bundle.productIds || []).map((pid) => ({ id: pid, dbId: pid }));
+
+            try {
+              const raw = localStorage.getItem("cokitomi-cart");
+              const parsed = raw ? JSON.parse(raw) : [];
+              const cart = Array.isArray(parsed) ? [...parsed] : [];
+              for (const item of itemsToAdd) {
+                const pid = Number(item.id);
+                const dbId = Number(item.databaseId || item.dbId || item.id);
+                if (!Number.isFinite(pid) || pid <= 0) continue;
+                const existing = cart.find((entry) => Number(entry.id) === pid);
+                if (existing) {
+                  existing.qty = Math.min(20, Number(existing.qty || 1) + 1);
+                } else {
+                  cart.push({ id: pid, dbId, qty: 1 });
+                }
+              }
+              localStorage.setItem("cokitomi-cart", JSON.stringify(cart));
+            } catch {
+              for (const item of itemsToAdd) {
+                const trigger = document.createElement("button");
+                trigger.type = "button";
+                trigger.hidden = true;
+                trigger.dataset.addToBag = String(item.id);
+                document.body.append(trigger);
+                trigger.click();
+                trigger.remove();
+              }
             }
-            addBundleBtn.textContent = "Bundle Added ✓";
+
+            addBundleBtn.textContent = "Opening Your Bag ✓";
+            window.location.href = "cart.html";
           });
 
           card.append(head, itemsText, worth, addBundleBtn);
@@ -574,6 +598,7 @@
         const img = document.createElement("img");
         img.src = prod.image;
         img.alt = prod.name;
+        img.referrerPolicy = "no-referrer";
         const info = document.createElement("div");
         const title = document.createElement("strong");
         title.textContent = prod.name;
@@ -603,38 +628,93 @@
       messagesHost.scrollTop = messagesHost.scrollHeight;
     }
 
+    function getLiveCatalog() {
+      const live = window.COKITOMI_PRODUCTS_LIVE;
+      if (Array.isArray(live) && live.length) return live;
+      const fallback = window.COKITOMI_PRODUCTS;
+      return Array.isArray(fallback) ? fallback : [];
+    }
+
+    function shortTitle(name, maxLen = 42) {
+      const clean = String(name || "COKITOMI Gift").trim();
+      return clean.length > maxLen ? `${clean.slice(0, maxLen - 1).trim()}…` : clean;
+    }
+
+    function pickByCollection(products, colId, usedIds = new Set()) {
+      const inCol = products.find((p) => !usedIds.has(p.id) && Array.isArray(p.collections) && p.collections.includes(colId));
+      if (inCol) {
+        usedIds.add(inCol.id);
+        return inCol;
+      }
+      const anyCol = products.find((p) => Array.isArray(p.collections) && p.collections.includes(colId));
+      if (anyCol) {
+        usedIds.add(anyCol.id);
+        return anyCol;
+      }
+      const unused = products.find((p) => !usedIds.has(p.id)) || products[0] || null;
+      if (unused) usedIds.add(unused.id);
+      return unused;
+    }
+
     function recommendFromCatalog(query) {
       const q = query.toLowerCase();
-      const products = window.COKITOMI_PRODUCTS || [];
-      const findProd = (id, fallbackIdx = 0) => products.find((p) => p.id === id) || products[fallbackIdx] || null;
-      const sumPrices = (ids) => ids.reduce((s, id) => s + Number(findProd(id)?.price || 0), 0);
+      const products = getLiveCatalog();
 
-      if (/bundle|package|combo|set|budget|price range|under|worth/.test(q)) {
+      if (/order|track|shipping|delivery|package|arrive|status|return|refund/.test(q)) {
         return {
-          reply: "Here are 3 curated COKITOMI Gift Bundles by price range — each combines complementary bears & unlocks extra Hug Points or Free US Shipping:",
+          reply: "Here's how we can support your order & delivery: US orders ship within 24–48h with Free US Shipping on orders $75+. You can check your order status anytime in Account → Orders, or email support@cokitomi.shop with your order number for urgent help.",
+          recommendation: null,
+        };
+      }
+
+      if (/hug|point|promo|coupon|discount|reward|tier/.test(q)) {
+        return {
+          reply: "Hug Points Support: You earn 10 Hug Points per $1 spent (plus +50 pts for saving a Date Reminder). Redeem 500 pts for $5 Off, 1,000 pts for $12 Off, or 2,000 pts for $25 Off! Choosing a Gift Bundle below helps you hit reward tiers & Free US Shipping faster.",
+          recommendation: null,
+        };
+      }
+
+      if (/bundle|package|combo|set|budget|price range|under|worth|choosing a gift/.test(q)) {
+        const used1 = new Set();
+        const b1Items = [
+          pickByCollection(products, "best-sellers", used1),
+          pickByCollection(products, "rose-teddy-bears", used1),
+        ].filter(Boolean);
+
+        const used2 = new Set();
+        const b2Items = [
+          pickByCollection(products, "rose-bouquets", used2),
+          pickByCollection(products, "anniversary-gifts", used2),
+        ].filter(Boolean);
+
+        const used3 = new Set();
+        const b3Items = [
+          pickByCollection(products, "giant-teddy-bears", used3),
+          pickByCollection(products, "luxury-teddy-bears", used3),
+          pickByCollection(products, "birthday-gifts", used3),
+        ].filter(Boolean);
+
+        const buildBundle = (name, items, perks) => {
+          const total = items.reduce((sum, p) => sum + Number(p.price || 0), 0);
+          const pts = Math.round(total * 10);
+          const shipNote = total >= 75 ? "Unlocks FREE US Shipping ($75+)" : "Add 1 more keepsake for Free US Shipping";
+          return {
+            name,
+            total,
+            includes: items.map((p) => shortTitle(p.name)).join(" + "),
+            worthIt: `${perks} • ${shipNote} • Earns ~${pts.toLocaleString()} Hug Points. Tap below to go straight to your bag.`,
+            items,
+            productIds: items.map((p) => p.id),
+          };
+        };
+
+        return {
+          reply: "Here are 3 curated COKITOMI Gift Bundles from our live catalogue. Tap any bundle to add all items and go straight to your shopping bag:",
           recommendation: {
             bundles: [
-              {
-                name: "Sweet Starter Bundle",
-                total: sumPrices([1, 2]) || 69.98,
-                includes: "Amigo Classic Teddy + Rose Hug Teddy",
-                worthIt: "Why it's worth it: 2 bears for under $70 + earns ~700 Hug Points ($5 Off next order).",
-                productIds: [1, 2],
-              },
-              {
-                name: "Romantic Cloud Bundle",
-                total: sumPrices([2, 3]) || 84.98,
-                includes: "Rose Hug Teddy + Cuddle Cloud Bear",
-                worthIt: "Why it's worth it: Unlocks FREE US Shipping ($75+) & earns ~850 Hug Points.",
-                productIds: [2, 3],
-              },
-              {
-                name: "Grand Milestone Bundle",
-                total: sumPrices([1, 2, 3]) || 114.97,
-                includes: "Amigo Classic + Rose Hug + Cuddle Cloud Bear",
-                worthIt: "Why it's worth it: Full 3-bear surprise, FREE US Shipping & 1,150+ Hug Points ($12 Off unlocked!).",
-                productIds: [1, 2, 3],
-              },
+              buildBundle("Sweetheart Duo Bundle", b1Items, "Thoughtful 2-piece bestseller + rose bear pairing"),
+              buildBundle("Romantic Rose & Keepsake Bundle", b2Items, "Signature bouquet + anniversary keepsake"),
+              buildBundle("Grand Celebration Trio", b3Items, "3-piece luxury surprise for milestone moments"),
             ],
           },
         };
@@ -647,33 +727,39 @@
           recommendation: null,
         };
       }
+      if (/^(hi|hello|hey|support|help|need support)/.test(q) || (/support|help|assist/.test(q) && !/spouse|wife|husband|partner|romantic|anniversary|birthday/.test(q))) {
+        return {
+          reply: "I'm here to help! What kind of support do you need today?\n1. Gift & Bundle recommendations (tap 'Gift Bundles' below)\n2. Order tracking & shipping help\n3. Hug Points & promo codes\n4. Special Date Reminders\nJust type your question or tap one of the support buttons below.",
+          recommendation: null,
+        };
+      }
       if (/spouse|wife|husband|partner|romantic|girlfriend|boyfriend|valentine|love|rose/.test(q)) {
         return {
-          reply: "For your partner, our Rose Hug Teddy or Blush Heart Teddy is our most loved romantic surprise — warm, timeless, and PriceGuard verified:",
-          recommendation: { product: findProd(2, 1), collectionId: "rose-teddy-bears" },
+          reply: "For your partner, this romantic rose-themed pick is one of our most loved surprises — warm, timeless, and PriceGuard verified:",
+          recommendation: { product: pickByCollection(products, "rose-teddy-bears"), collectionId: "rose-teddy-bears" },
         };
       }
       if (/anniversary|milestone|year/.test(q)) {
         return {
-          reply: "To celebrate an anniversary, Blush Heart Teddy pairs soft blush warmth with an unforgettable keepsake feel:",
-          recommendation: { product: findProd(4, 3), collectionId: "anniversary-gifts" },
+          reply: "To celebrate an anniversary, this keepsake from our Anniversary Gifts collection makes an unforgettable surprise:",
+          recommendation: { product: pickByCollection(products, "anniversary-gifts"), collectionId: "anniversary-gifts" },
         };
       }
       if (/birthday|bday|friend|mom|sister/.test(q)) {
         return {
-          reply: "For a birthday surprise that brings an instant smile, Amigo Classic Teddy is our #1 birthday gift pick:",
-          recommendation: { product: findProd(1, 0), collectionId: "birthday-gifts" },
+          reply: "For a birthday surprise that brings an instant smile, here is a top pick from our Birthday Gifts collection:",
+          recommendation: { product: pickByCollection(products, "birthday-gifts"), collectionId: "birthday-gifts" },
         };
       }
       if (/big|giant|huge|cozy|cuddle|cloud/.test(q)) {
         return {
-          reply: "If you want a big, cozy hug they can sink into, Cuddle Cloud Bear is our softest oversized companion:",
-          recommendation: { product: findProd(3, 2), collectionId: "giant-teddy-bears" },
+          reply: "If you want a big, cozy hug they can sink into, check out this oversized favourite from our Giant Teddy Bears collection:",
+          recommendation: { product: pickByCollection(products, "giant-teddy-bears"), collectionId: "giant-teddy-bears" },
         };
       }
       return {
-        reply: "Not sure where to start? Amigo Classic Teddy is our most gifted bestseller — or tap 'Remind me of a date' so you never miss a special day:",
-        recommendation: { product: findProd(1, 0), collectionId: "best-sellers" },
+        reply: "Not sure what support you need yet? You can ask about Order & Delivery, Hug Points, Date Reminders, or check out this top Best Seller:",
+        recommendation: { product: pickByCollection(products, "best-sellers"), collectionId: "best-sellers" },
       };
     }
 
@@ -755,7 +841,7 @@
       panel.classList.toggle("is-open", open);
       panel.setAttribute("aria-hidden", String(!open));
       if (open && !messagesHost.children.length) {
-        appendMessage("Hi! I'm your COKITOMI Gift Concierge. Tell me who you're surprising (partner, birthday, anniversary) or save an important date so you never forget!");
+        appendMessage("Hi! Welcome to COKITOMI Support. Do you need support today? Tell me what kind of support you need — Gift & Bundle selection, Order & Delivery help, Hug Points & promos, or Date Reminders.");
       }
     }
 
