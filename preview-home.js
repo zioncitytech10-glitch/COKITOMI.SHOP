@@ -40,7 +40,7 @@
     let currentFrame = 1;
     let activeChapterIndex = 0;
 
-    function drawImageCover(img) {
+    function drawImageCover(img, alpha = 1) {
       if (!img || !img.complete || !img.naturalWidth) return;
       const cw = canvas.width;
       const ch = canvas.height;
@@ -51,10 +51,13 @@
       const dh = ih * scale;
       const dx = (cw - dw) * 0.5;
       const dy = (ch - dh) * 0.5;
+      ctx.save();
+      ctx.globalAlpha = alpha;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
-      ctx.clearRect(0, 0, cw, ch);
+      if (alpha >= 0.99) ctx.clearRect(0, 0, cw, ch);
       ctx.drawImage(img, dx, dy, dw, dh);
+      ctx.restore();
     }
 
     function resizeCanvas() {
@@ -62,8 +65,8 @@
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-      const nearest = findNearestLoadedFrame(currentFrame);
-      if (nearest) drawImageCover(nearest);
+      const nearest = findNearestLoadedFrame(Math.round(renderedFrame));
+      if (nearest) drawImageCover(nearest, 1);
     }
 
     function findNearestLoadedFrame(target) {
@@ -77,28 +80,53 @@
       return null;
     }
 
-    function preloadFrame(n) {
-      if (frameCache[n]) return;
+    function preloadFrame(n, highPriority = false) {
+      if (n < 1 || n > TOTAL_FRAMES || frameCache[n]) return;
       const img = new Image();
       img.decoding = "async";
+      if (highPriority && "fetchPriority" in img) img.fetchPriority = "high";
       img.src = frameSrc(n);
       img.addEventListener("load", () => {
-        if (Math.abs(n - currentFrame) <= 2) drawImageCover(img);
+        if (Math.abs(n - Math.round(renderedFrame)) <= 2) {
+          renderInterpolatedFrame();
+        }
       });
       frameCache[n] = img;
     }
 
-    [1, 13, 25, 46, 68, 95, 120, 134].forEach(preloadFrame);
-    let nextPreload = 1;
-    function preloadBatch() {
-      for (let i = 0; i < 6 && nextPreload <= TOTAL_FRAMES; i++, nextPreload++) {
-        preloadFrame(nextPreload);
+    // Phase 1: Load only Frame 1 + key chapter frames immediately so product & collection images load fast
+    preloadFrame(1, true);
+    [13, 25, 46, 68, 95, 120, 134].forEach((n) => preloadFrame(n, false));
+
+    // Phase 2: Defer remaining frames until after page load using idle callbacks (even frames first, then odd)
+    const scheduleIdle = window.requestIdleCallback
+      ? (fn) => window.requestIdleCallback(fn, { timeout: 1200 })
+      : (fn) => window.setTimeout(fn, 180);
+
+    const deferredQueue = [];
+    for (let i = 2; i <= TOTAL_FRAMES; i += 2) deferredQueue.push(i);
+    for (let i = 3; i <= TOTAL_FRAMES; i += 2) deferredQueue.push(i);
+
+    let queueIdx = 0;
+    function preloadNextBatch() {
+      let loaded = 0;
+      while (queueIdx < deferredQueue.length && loaded < 3) {
+        const idx = deferredQueue[queueIdx++];
+        if (!frameCache[idx]) {
+          preloadFrame(idx, false);
+          loaded++;
+        }
       }
-      if (nextPreload <= TOTAL_FRAMES) {
-        window.requestAnimationFrame(preloadBatch);
+      if (queueIdx < deferredQueue.length) {
+        scheduleIdle(preloadNextBatch);
       }
     }
-    window.setTimeout(() => window.requestAnimationFrame(preloadBatch), 150);
+
+    if (document.readyState === "complete") {
+      scheduleIdle(preloadNextBatch);
+    } else {
+      window.addEventListener("load", () => scheduleIdle(preloadNextBatch), { once: true });
+    }
 
     function setChapter(index) {
       if (index === activeChapterIndex) return;
@@ -107,30 +135,60 @@
       stepBtns.forEach((btn, i) => btn.classList.toggle("is-active", i === index));
     }
 
-    let rafPending = false;
+    let targetFloatFrame = 1;
+    let renderedFrame = 1;
+    let animRaf = null;
+
+    function renderInterpolatedFrame() {
+      const baseIdx = Math.max(1, Math.min(TOTAL_FRAMES, Math.floor(renderedFrame)));
+      const nextIdx = Math.min(TOTAL_FRAMES, baseIdx + 1);
+      const frac = renderedFrame - baseIdx;
+
+      const baseImg = findNearestLoadedFrame(baseIdx);
+      if (baseImg) drawImageCover(baseImg, 1);
+
+      if (frac > 0.04 && nextIdx !== baseIdx) {
+        const nextImg = frameCache[nextIdx];
+        if (nextImg?.complete && nextImg.naturalWidth) {
+          drawImageCover(nextImg, Math.min(1, frac));
+        }
+      }
+    }
+
+    function tickAnimation() {
+      const diff = targetFloatFrame - renderedFrame;
+      if (Math.abs(diff) < 0.03) {
+        renderedFrame = targetFloatFrame;
+        renderInterpolatedFrame();
+        animRaf = null;
+        return;
+      }
+      renderedFrame += diff * 0.24;
+      renderInterpolatedFrame();
+      animRaf = window.requestAnimationFrame(tickAnimation);
+    }
+
     function updateOnScroll() {
-      rafPending = false;
       const rect = track.getBoundingClientRect();
       const scrollable = Math.max(1, track.offsetHeight - window.innerHeight);
       const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
-      const targetFrame = Math.max(1, Math.min(TOTAL_FRAMES, 1 + Math.round(progress * (TOTAL_FRAMES - 1))));
+      targetFloatFrame = 1 + progress * (TOTAL_FRAMES - 1);
+      currentFrame = Math.max(1, Math.min(TOTAL_FRAMES, Math.round(targetFloatFrame)));
 
-      if (targetFrame !== currentFrame) {
-        currentFrame = targetFrame;
-        const img = findNearestLoadedFrame(currentFrame);
-        if (img) drawImageCover(img);
+      // Eagerly preload immediate neighborhood around current scroll position
+      for (let offset = -2; offset <= 4; offset++) {
+        preloadFrame(currentFrame + offset, true);
       }
 
       const chapterIdx = CHAPTERS.findIndex((c) => currentFrame >= c.startFrame && currentFrame <= c.endFrame);
       if (chapterIdx >= 0) setChapter(chapterIdx);
+
+      if (!animRaf) {
+        animRaf = window.requestAnimationFrame(tickAnimation);
+      }
     }
 
-    window.addEventListener("scroll", () => {
-      if (!rafPending) {
-        rafPending = true;
-        window.requestAnimationFrame(updateOnScroll);
-      }
-    }, { passive: true });
+    window.addEventListener("scroll", updateOnScroll, { passive: true });
 
     window.addEventListener("resize", resizeCanvas);
     stepBtns.forEach((btn, idx) => {

@@ -150,7 +150,7 @@
         : `<span class="product-stock-pill is-in">In stock · Ready to ship</span>`;
     return `<article class="product-card">
       <a class="product-image" href="${url}" aria-label="View ${name}">
-        <img src="${image}" alt="${name}" loading="lazy" referrerpolicy="no-referrer">
+        <img src="${image}" alt="${name}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
         <span class="product-badges">${productBadges(product)}</span>
       </a>
       <div class="product-info">
@@ -177,7 +177,7 @@
     const colDesc = escapeHtml(collection.description);
     return `<article class="collection-card">
       <a class="collection-image" href="shop.html?collection=${encodeURIComponent(collection.id)}" aria-label="Browse ${colName}">
-        <img src="${colImage}" alt="${colName}" loading="lazy" referrerpolicy="no-referrer">
+        <img src="${colImage}" alt="${colName}" loading="lazy" decoding="async" referrerpolicy="no-referrer">
       </a>
       <div class="collection-card-copy">
         <p class="eyebrow">${countLabel}</p>
