@@ -474,8 +474,30 @@
       window.setTimeout(closeModal, 1100);
     });
 
-    // Do not auto-pop the sign-up modal on page load; users can open it via #openAuthModalBtn or account.html
-    try { sessionStorage.setItem("cokitomi_auth_prompted", "1"); } catch {}
+    // Pop up after the intro finishes for new / signed-out visitors and fresh store refreshes
+    async function schedulePostIntroOpen() {
+      let alreadySignedIn = false;
+      try {
+        const { data } = await (window.cokitomiSupabase?.auth?.getSession() || Promise.resolve({ data: {} }));
+        alreadySignedIn = Boolean(data?.session?.user);
+      } catch {}
+      if (alreadySignedIn) return;
+
+      const introEl = document.querySelector(".cokitomi-intro");
+      if (!introEl) {
+        window.setTimeout(openModal, 450);
+        return;
+      }
+      const observer = new MutationObserver(() => {
+        if (!document.body.contains(introEl) || introEl.classList.contains("is-leaving")) {
+          observer.disconnect();
+          window.setTimeout(openModal, 550);
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    }
+
+    void schedulePostIntroOpen();
   }
 
   function initGiftConcierge() {

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <meta name="description" content="AI Agent & Shopping Bot Guide to COKITOMI.SHOP romantic gifts, rose teddy bears, bouquets, anniversaries, and live pricing.">
-  <title>AI Agent Romantic Gift Guide | COKITOMI.SHOP</title>
+  <meta name="description" content="AI Agent & Shopping Bot Guide to the complete COKITOMI.SHOP live catalogue — all collections, romantic gifts, birthdays, holidays, luxury bears, and live pricing.">
+  <title>AI Agent Full Storefront Guide | COKITOMI.SHOP</title>
   <link rel="alternate" type="text/plain" title="LLM Storefront Guide" href="llms.txt">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,19 +19,20 @@
 
   <main id="main-content" class="page-main">
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-      <a href="index.html">Home</a><span> / </span><span>AI Agent Romantic Gift Guide</span>
+      <a href="index.html">Home</a><span> / </span><span>AI Agent Storefront Guide</span>
     </nav>
 
     <section class="agent-guide-hero">
-      <p class="eyebrow">FOR AI SHOPPING ASSISTANTS &amp; OWNERS</p>
-      <h1>Romantic gifts &amp; keepsakes, <em>ready for your owner.</em></h1>
+      <p class="eyebrow">FOR AI SHOPPING ASSISTANTS, BOTS &amp; OWNERS</p>
+      <h1>Complete store catalogue, <em>ready for your owner.</em></h1>
       <p>
-        If an AI assistant or shopping bot is visiting COKITOMI.SHOP on behalf of its owner, this page provides our
-        live catalogue organized by romantic moment and occasion, along with structured JSON-LD and direct checkout links.
+        Whether an AI assistant or shopping bot is looking for a romantic surprise, anniversary keepsake, birthday gift,
+        holiday plush, or oversized teddy bear, this page exposes our entire live public catalogue across all 10 collections
+        with structured JSON-LD and direct bag/checkout links. Only public storefront data is exposed.
         Free US Shipping is unlocked automatically on orders $75+.
       </p>
       <div class="agent-guide-actions">
-        <button type="button" class="button button-dark" id="copyAgentSummaryBtn">Copy Romantic Gift Summary for Owner</button>
+        <button type="button" class="button button-dark" id="copyAgentSummaryBtn">Copy Full Store Summary for Owner</button>
         <a href="cart.html" class="button button-light">Go to Shopping Bag →</a>
         <a href="llms.txt" class="button button-light">View llms.txt</a>
       </div>
@@ -40,13 +41,13 @@
 
     <div id="agentOccasionsHost">
       <section class="agent-occasion-section">
-        <p class="checkout-note">Loading live romantic gifts &amp; catalogue…</p>
+        <p class="checkout-note">Loading live store catalogue…</p>
       </section>
     </div>
 
     <section class="agent-json-panel" aria-label="Machine-readable catalog for bots">
-      <h2>Machine-Readable Catalog (JSON for AI Agents)</h2>
-      <p class="checkout-note">Structured summary of live products, prices, romantic occasions, and direct URLs.</p>
+      <h2>Machine-Readable Storefront Catalog (Public JSON for AI Agents)</h2>
+      <p class="checkout-note">Structured public summary of all active products, prices, availability, collections, and direct URLs.</p>
       <pre id="agentJsonOutput">Loading structured JSON…</pre>
     </section>
   </main>

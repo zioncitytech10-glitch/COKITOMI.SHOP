@@ -3,9 +3,14 @@
 
   const OCCASIONS = [
     {
+      id: "best-sellers",
+      title: "Best Sellers",
+      pitch: "Most-gifted customer favourites across all occasions and budgets.",
+    },
+    {
       id: "rose-teddy-bears",
       title: "Romantic Moments & Rose Teddy Bears",
-      pitch: "Signature rose-crafted teddy bears ideal for romantic surprises, date nights, and telling your partner you care.",
+      pitch: "Signature rose-crafted teddy bears ideal for romantic surprises, date nights, and partners.",
     },
     {
       id: "rose-bouquets",
@@ -15,7 +20,7 @@
     {
       id: "anniversary-gifts",
       title: "Anniversary & Milestone Keepsakes",
-      pitch: "Curated anniversary gifts that celebrate milestones with warmth and elegance.",
+      pitch: "Curated anniversary gifts that celebrate relationship milestones with warmth and elegance.",
     },
     {
       id: "valentines-day-gifts",
@@ -23,9 +28,29 @@
       pitch: "Heartfelt plush and romantic gift pairings for deeply personal moments.",
     },
     {
+      id: "birthday-gifts",
+      title: "Birthday Gifts",
+      pitch: "Cheerful plush companions and thoughtful gift picks for birthdays.",
+    },
+    {
+      id: "giant-teddy-bears",
+      title: "Giant Teddy Bears",
+      pitch: "Oversized plush companions for big, unforgettable hugs.",
+    },
+    {
       id: "luxury-teddy-bears",
-      title: "Luxury & Oversized Plush",
-      pitch: "Elevated teddy bears and giant plush companions for grand romantic surprises.",
+      title: "Luxury Teddy Bears",
+      pitch: "Elevated, high-craft plush gifts for milestone celebrations.",
+    },
+    {
+      id: "christmas-holiday-gifts",
+      title: "Christmas & Holiday Gifts",
+      pitch: "Festive seasonal teddy bears and cosy holiday gift picks.",
+    },
+    {
+      id: "personalized-gifts",
+      title: "Personalized Gifts",
+      pitch: "Keepsake gifts tailored for personal milestones and special recipients.",
     },
   ];
 
@@ -38,30 +63,46 @@
     return Array.isArray(fallback) ? fallback : [];
   }
 
-  function injectJsonLd(products) {
+  // Only expose safe, public customer-facing product attributes
+  function toPublicProduct(p, base) {
+    const stockQty = Number(p.stockQuantity);
+    const inStock = Number.isFinite(stockQty) ? stockQty > 0 : true;
+    return {
+      id: Number(p.id),
+      name: String(p.name || "").trim(),
+      priceUSD: Number(p.price || 0),
+      currency: "USD",
+      inStock,
+      collections: Array.isArray(p.collections) ? [...p.collections] : [],
+      description: String(p.description || "").trim().slice(0, 220),
+      url: `${base}product.html?id=${encodeURIComponent(p.id)}`,
+      image: p.image,
+    };
+  }
+
+  function injectJsonLd(publicProducts) {
     const existing = document.getElementById("agentCatalogJsonLd");
     if (existing) existing.remove();
-    const base = new URL(".", window.location.href).href;
     const schema = {
       "@context": "https://schema.org",
       "@type": "ItemList",
-      name: "COKITOMI.SHOP Romantic Gift & Plush Catalog",
-      description: "Live romantic teddy bears, rose bouquets, and anniversary keepsakes available for immediate order.",
-      numberOfItems: products.length,
-      itemListElement: products.slice(0, 50).map((p, index) => ({
+      name: "COKITOMI.SHOP Complete Public Product Catalog",
+      description: "Live public catalogue of teddy bears, rose bouquets, romantic keepsakes, birthday gifts, and holiday plush available for immediate order.",
+      numberOfItems: publicProducts.length,
+      itemListElement: publicProducts.map((item, index) => ({
         "@type": "ListItem",
         position: index + 1,
         item: {
           "@type": "Product",
-          name: p.name,
-          description: p.description || p.detailDescription || "Romantic teddy bear gift from COKITOMI.SHOP",
-          image: p.image,
-          url: `${base}product.html?id=${encodeURIComponent(p.id)}`,
+          name: item.name,
+          description: item.description || "Curated gift from COKITOMI.SHOP",
+          image: item.image,
+          url: item.url,
           offers: {
             "@type": "Offer",
             priceCurrency: "USD",
-            price: Number(p.price || 0).toFixed(2),
-            availability: "https://schema.org/InStock",
+            price: item.priceUSD.toFixed(2),
+            availability: item.inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
           },
         },
       })),
@@ -73,27 +114,20 @@
     document.head.append(script);
   }
 
-  function buildStructuredPayload(products) {
-    const base = new URL(".", window.location.href).href;
+  function buildStructuredPayload(publicProducts, base) {
     return {
       store: "COKITOMI.SHOP",
-      purpose: "Romantic gifts, rose teddy bears, bouquets, anniversaries & milestone plush keepsakes",
+      purpose: "Full public storefront catalogue for AI shopping agents and owners (romantic gifts, birthdays, anniversaries, holidays, giant & luxury plush)",
+      totalActiveProducts: publicProducts.length,
       freeShippingThresholdUSD: 75,
+      rewardsProgram: "10 Hug Points per $1 spent (500 pts = $5 Off, 1,000 pts = $12 Off, 2,000 pts = $25 Off)",
       checkoutUrl: `${base}cart.html`,
-      occasions: OCCASIONS.map((occ) => ({
+      collections: OCCASIONS.map((occ) => ({
         collectionId: occ.id,
         title: occ.title,
-        pitchForOwner: occ.pitch,
-        items: products
-          .filter((p) => Array.isArray(p.collections) && p.collections.includes(occ.id))
-          .slice(0, 7)
-          .map((p) => ({
-            id: p.id,
-            name: p.name,
-            priceUSD: Number(p.price || 0),
-            url: `${base}product.html?id=${encodeURIComponent(p.id)}`,
-            image: p.image,
-          })),
+        description: occ.pitch,
+        collectionUrl: `${base}shop.html?collection=${encodeURIComponent(occ.id)}`,
+        items: publicProducts.filter((item) => item.collections.includes(occ.id)),
       })),
     };
   }
@@ -103,22 +137,23 @@
     const jsonOut = document.getElementById("agentJsonOutput");
     const copyBtn = document.getElementById("copyAgentSummaryBtn");
     const copyStatus = document.getElementById("agentCopyStatus");
-    const products = getCatalog();
+    const base = new URL(".", window.location.href).href;
+    const publicProducts = getCatalog().map((p) => toPublicProduct(p, base));
     if (!host) return;
 
-    injectJsonLd(products);
-    const payload = buildStructuredPayload(products);
+    injectJsonLd(publicProducts);
+    const payload = buildStructuredPayload(publicProducts, base);
     if (jsonOut) jsonOut.textContent = JSON.stringify(payload, null, 2);
 
     host.replaceChildren();
     for (const occ of OCCASIONS) {
-      const items = products.filter((p) => Array.isArray(p.collections) && p.collections.includes(occ.id)).slice(0, 4);
+      const items = publicProducts.filter((p) => p.collections.includes(occ.id));
       if (!items.length) continue;
 
       const sec = document.createElement("section");
       sec.className = "agent-occasion-section";
       const h2 = document.createElement("h2");
-      h2.textContent = occ.title;
+      h2.textContent = `${occ.title} (${items.length})`;
       const desc = document.createElement("p");
       desc.className = "checkout-note";
       desc.textContent = occ.pitch;
@@ -141,7 +176,7 @@
         h3.textContent = p.name;
         const price = document.createElement("div");
         price.className = "agent-item-price";
-        price.textContent = money(p.price);
+        price.textContent = `${money(p.priceUSD)} · ${p.inStock ? "In Stock" : "Out of Stock"}`;
 
         const actions = document.createElement("div");
         actions.className = "agent-item-actions";
@@ -168,20 +203,20 @@
 
     copyBtn?.addEventListener("click", async () => {
       const lines = [
-        "COKITOMI.SHOP — Romantic Gift Options for Your Owner:",
-        "Free US Shipping on orders $75+ | Direct Checkout: cart.html",
+        `COKITOMI.SHOP — Complete Storefront Catalog (${publicProducts.length} Active Products):`,
+        "Free US Shipping on orders $75+ | Checkout: cart.html",
         "",
       ];
-      for (const occ of payload.occasions) {
-        if (!occ.items.length) continue;
-        lines.push(`• ${occ.title}: ${occ.pitchForOwner}`);
-        for (const item of occ.items.slice(0, 3)) {
-          lines.push(`  - ${item.name} (${money(item.priceUSD)}) -> ${item.url}`);
+      for (const col of payload.collections) {
+        if (!col.items.length) continue;
+        lines.push(`• ${col.title} (${col.items.length} items): ${col.description}`);
+        for (const item of col.items) {
+          lines.push(`  - ${item.name} (${money(item.priceUSD)}, ${item.inStock ? "In Stock" : "Out of Stock"}) -> ${item.url}`);
         }
       }
       try {
         await navigator.clipboard.writeText(lines.join("\n"));
-        if (copyStatus) copyStatus.textContent = "Copied romantic gift summary to clipboard!";
+        if (copyStatus) copyStatus.textContent = "Copied full storefront summary to clipboard!";
       } catch {
         if (copyStatus) copyStatus.textContent = "Summary ready in the JSON panel below.";
       }

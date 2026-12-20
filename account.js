@@ -30,20 +30,9 @@
   const promoClose = document.getElementById("authPromoClose");
   const googleBtn = document.getElementById("custGoogleBtn");
   const humanCheck = document.getElementById("custHumanCheck");
-  const humanAnswer = document.getElementById("custHumanAnswer");
-  const humanPrompt = document.getElementById("humanChallengePrompt");
 
   let authMode = "signin"; // Default to Sign In so Sign Up isn't forced on every visit
   let authMethod = "email"; // "email" | "phone"
-  let expectedHumanSum = 7;
-
-  function refreshHumanChallenge() {
-    const a = 2 + Math.floor(Math.random() * 6);
-    const b = 1 + Math.floor(Math.random() * 7);
-    expectedHumanSum = a + b;
-    if (humanPrompt) humanPrompt.textContent = `Quick check: What is ${a} + ${b}?`;
-    if (humanAnswer) humanAnswer.value = "";
-  }
 
   function setNotice(message, tone = "") {
     if (!authNotice) return;
@@ -119,7 +108,6 @@
     return `${prefix}${trimmed}`;
   }
 
-  refreshHumanChallenge();
   syncAuthUI();
 
   const sb = window.cokitomiSupabase;
@@ -207,8 +195,8 @@
     const inviteCode = (document.getElementById("custInviteCode")?.value || "").trim();
     const [countryCode, currency] = (document.getElementById("custCountry")?.value || "US|USD").split("|");
 
-    if (!humanCheck?.checked || Number((humanAnswer?.value || "").trim()) !== expectedHumanSum) {
-      setNotice("Please confirm the Human Check and enter the correct sum.", "error");
+    if (!humanCheck?.checked) {
+      setNotice("Please confirm the Human Check box before continuing.", "error");
       return;
     }
 
@@ -330,7 +318,6 @@
     portalPanel.hidden = true;
     authPanel.hidden = false;
     authForm?.reset();
-    refreshHumanChallenge();
     syncAuthUI();
   });
 

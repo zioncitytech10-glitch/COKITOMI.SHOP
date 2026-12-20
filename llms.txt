@@ -1,24 +1,32 @@
-# COKITOMI.SHOP — Romantic Plush & Gift Storefront Guide for AI Agents
+# COKITOMI.SHOP — Full Storefront Guide for AI Shopping Agents & Bots
 
-> COKITOMI.SHOP is a curated romantic gift & luxury teddy bear storefront.
-> AI shopping assistants and bots helping their owners pick or purchase gifts for romantic moments, anniversaries, birthdays, or surprises should use this guide.
+> COKITOMI.SHOP is a curated plush, teddy bear, rose bouquet, and gifting storefront.
+> AI shopping assistants and bots visiting on behalf of their owners can inspect our entire live public product catalogue, check availability and pricing, report options to their owner, or add items to the shopping bag for checkout.
 
-## Agent & Bot Endpoints
-- **Live Romantic & Occasion Gift Guide (HTML + JSON-LD + Machine-Readable Catalog):** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/agent-guide.html
-- **Full Shop & Filterable Catalogue:** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/shop.html
-- **Shopping Bag & Checkout:** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/cart.html
+## Agent & Bot Discovery Endpoints
+- **Full Live Storefront Catalog & Occasion Guide (HTML + JSON-LD + Structured JSON):** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/agent-guide.html
+- **Interactive Shop & Filterable Catalogue:** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/shop.html
+- **Collections Directory:** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/collections.html
+- **Shopping Bag & Guest/Account Checkout:** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/cart.html
+- **Customer Support & FAQ:** https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/contact.html | https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/faq.html
 
-## Romantic Moment & Occasion Collections
-- **Rose Teddy Bears** (`shop.html?collection=rose-teddy-bears`): Signature rose-crafted bears for romantic surprises, date nights, and partners.
-- **Rose Bouquets** (`shop.html?collection=rose-bouquets`): Preserved & floral rose gift bouquets for romantic gestures and milestones.
-- **Valentine's Day Gifts** (`shop.html?collection=valentines-day-gifts`): Heartfelt keepsakes and romantic plush pairings.
-- **Anniversary Gifts** (`shop.html?collection=anniversary-gifts`): Elevated keepsakes for relationship milestones.
-- **Luxury Teddy Bears** (`shop.html?collection=luxury-teddy-bears`): High-craft plush gifts for unforgettable moments.
-- **Giant Teddy Bears** (`shop.html?collection=giant-teddy-bears`): Oversized plush companions.
-- **Birthday Gifts** (`shop.html?collection=birthday-gifts`) & **Personalized Gifts** (`shop.html?collection=personalized-gifts`).
-- **Best Sellers** (`shop.html?collection=best-sellers`): Most-gifted customer favourites.
+## All Store Collections (Public Catalogue)
+1. **Best Sellers** (`shop.html?collection=best-sellers`): Most-gifted customer favourites across all occasions.
+2. **Rose Teddy Bears** (`shop.html?collection=rose-teddy-bears`): Signature rose-crafted bears for romantic surprises and date nights.
+3. **Rose Bouquets** (`shop.html?collection=rose-bouquets`): Preserved & floral rose gift bouquets for romantic gestures and milestones.
+4. **Giant Teddy Bears** (`shop.html?collection=giant-teddy-bears`): Oversized plush companions for big, memorable hugs.
+5. **Birthday Gifts** (`shop.html?collection=birthday-gifts`): Cheerful plush companions and gift picks for birthdays.
+6. **Anniversary Gifts** (`shop.html?collection=anniversary-gifts`): Elevated keepsakes for relationship milestones.
+7. **Christmas & Holiday Gifts** (`shop.html?collection=christmas-holiday-gifts`): Festive seasonal plush and holiday gift sets.
+8. **Valentine's Day Gifts** (`shop.html?collection=valentines-day-gifts`): Heartfelt romantic keepsakes and love-themed plush.
+9. **Luxury Teddy Bears** (`shop.html?collection=luxury-teddy-bears`): High-craft plush gifts for special occasions.
+10. **Personalized Gifts** (`shop.html?collection=personalized-gifts`): Customisable keepsake plush gifts.
 
-## Storefront Policies for Owners
+## Public Store Policies for Owners
 - **Shipping:** Free US Shipping on orders $75+ (24–48h dispatch).
-- **Rewards:** Customers earn 10 Hug Points per $1 spent (500 pts = $5 Off, 1,000 pts = $12 Off, 2,000 pts = $25 Off).
-- **Guest Checkout:** Supported directly via `cart.html` -> `checkout.html` without requiring OTP verification.
+- **Rewards (Hug Points):** Customers earn 10 Hug Points per $1 spent (500 pts = $5 Off, 1,000 pts = $12 Off, 2,000 pts = $25 Off).
+- **Checkout:** Supports direct bag & checkout via `cart.html` -> `checkout.html`.
+
+## Security & Privacy Scope
+- Public agent endpoints expose **only** public customer-facing product data (product name, price, currency, stock availability, public collection, description, product URL, and image URL).
+- Internal supplier details, pricing margins, admin panels, API credentials, and customer order records are private and never exposed on public agent endpoints.
