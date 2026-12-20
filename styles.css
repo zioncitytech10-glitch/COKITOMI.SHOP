@@ -779,3 +779,25 @@ body.intro-active{overflow:hidden}
   white-space:pre-wrap;
   word-break:break-word;
 }
+
+/* ===== OFFICIAL COKITOMI LOGO ===== */
+.logo-with-img{
+  display:inline-flex;
+  align-items:center;
+  line-height:1;
+}
+.brand-logo-img{
+  height:48px;
+  width:auto;
+  display:block;
+  object-fit:contain;
+}
+.brand-logo-img.is-footer{
+  height:46px;
+  background:#fff8f5;
+  padding:6px 14px;
+  border-radius:12px;
+}
+@media (max-width:600px){
+  .brand-logo-img{height:40px}
+}

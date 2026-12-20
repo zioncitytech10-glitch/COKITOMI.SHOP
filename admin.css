@@ -3202,3 +3202,20 @@ select{
   gap:8px;
   margin:12px 0 16px;
 }
+
+.admin-auth-logo{
+  height:40px;
+  width:auto;
+  display:inline-block;
+  vertical-align:middle;
+  margin-right:8px;
+}
+.admin-sidebar-logo{
+  height:28px;
+  width:auto;
+  display:block;
+  background:#fff8f5;
+  padding:3px 6px;
+  border-radius:7px;
+  flex:none;
+}

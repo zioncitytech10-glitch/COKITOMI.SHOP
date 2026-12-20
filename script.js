@@ -69,7 +69,7 @@
       headerHost.innerHTML = `
         <div class="announcement">A little joy, delivered to your door <span>♡</span> Thoughtful gifts for every occasion</div>
         <header class="site-header">
-          <a class="logo" href="index.html" aria-label="COKITOMI home">cokitomi<span>.</span><small>GIFTS THAT MAKE YOU SMILE</small></a>
+          <a class="logo logo-with-img" href="index.html" aria-label="COKITOMI home"><img src="assets/cokitomi-logo.webp" alt="COKITOMI" class="brand-logo-img"></a>
           <button class="menu-toggle" id="menuToggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mainNav">☰</button>
           <nav class="main-nav" id="mainNav" aria-label="Main navigation">
             ${navItems.map(([key, label, href]) => `<a href="${href}"${page === key ? ' aria-current="page"' : ""}>${label}</a>`).join("")}
@@ -83,7 +83,7 @@
     if (footerHost) {
       footerHost.innerHTML = `
         <footer class="footer">
-          <a class="logo footer-logo" href="index.html">cokitomi<span>.</span><small>GIFTS THAT MAKE YOU SMILE</small></a>
+          <a class="logo footer-logo logo-with-img" href="index.html" aria-label="COKITOMI home"><img src="assets/cokitomi-logo.webp" alt="COKITOMI" class="brand-logo-img is-footer"></a>
           <p>For every hug that needs sending. ♡</p>
           <nav class="footer-links" aria-label="Footer navigation">
             <a href="shop.html">Shop</a><a href="collections.html">Collections</a><a href="about.html">Our story</a>
