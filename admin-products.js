@@ -254,46 +254,65 @@ function renderInventorySubView(host, products, api, refresh) {
 }
 
 function renderCollectionsSubView(host, products, navigate) {
-  const map = new Map();
-  for (const p of products) {
-    const cols = Array.isArray(p.collection_ids) && p.collection_ids.length ? p.collection_ids : ["uncategorized"];
-    for (const c of cols) {
-      if (!map.has(c)) map.set(c, []);
-      map.get(c).push(p);
-    }
-  }
+  let includeInactive = false;
+  const toggleLabel = make("label", "admin-checkbox");
+  const toggleBox = make("input");
+  toggleBox.type = "checkbox";
+  toggleLabel.append(toggleBox, make("span", "", "Include inactive / archived SKUs"));
 
   const grid = make("div", "collections-grid");
-  for (const [colId, items] of map.entries()) {
-    const card = make("article", "viz-card collection-card");
-    const activeCnt = items.filter((i) => i.is_active).length;
-    card.append(
-      make("div", "collection-card-head", ""),
-      make("p", "section-copy", `${items.length} product(s) · ${activeCnt} active on storefront`)
-    );
-    card.firstElementChild.append(
-      make("h3", "viz-card-title", colId === "uncategorized" ? "Uncategorized" : colId),
-      make("span", "status-badge status-paid", `${items.length} SKUs`)
-    );
 
-    const previewList = make("ul", "collection-sku-list");
-    items.slice(0, 4).forEach((item) => {
-      previewList.append(make("li", "", `${item.name} — ${formatPrice(item.price, item.currency)}`));
-    });
-    if (items.length > 4) {
-      previewList.append(make("li", "muted", `+${items.length - 4} more`));
+  const drawCollections = () => {
+    grid.replaceChildren();
+    const map = new Map();
+    const source = includeInactive ? products : products.filter((p) => p.is_active === true);
+    for (const p of source) {
+      const cols = Array.isArray(p.collection_ids) && p.collection_ids.length ? p.collection_ids : ["uncategorized"];
+      for (const c of cols) {
+        if (!map.has(c)) map.set(c, []);
+        map.get(c).push(p);
+      }
     }
-    card.append(previewList);
 
-    const openBtn = make("button", "quiet-button", "Manage in All Products →");
-    openBtn.type = "button";
-    openBtn.addEventListener("click", () => {
-      if (typeof navigate === "function") navigate("#/products");
-    });
-    card.append(openBtn);
-    grid.append(card);
-  }
-  host.append(grid);
+    for (const [colId, items] of map.entries()) {
+      const card = make("article", "viz-card collection-card");
+      const activeItems = items.filter((i) => i.is_active === true);
+      const displayItems = includeInactive ? items : activeItems;
+      card.append(
+        make("div", "collection-card-head", ""),
+        make("p", "section-copy", `${activeItems.length} live on storefront${includeInactive ? ` · ${items.length} total SKUs` : ""}`)
+      );
+      card.firstElementChild.append(
+        make("h3", "viz-card-title", colId === "uncategorized" ? "Uncategorized" : colId),
+        make("span", "status-badge status-paid", `${displayItems.length} SKUs`)
+      );
+
+      const previewList = make("ul", "collection-sku-list");
+      displayItems.slice(0, 4).forEach((item) => {
+        previewList.append(make("li", "", `${item.name} — ${formatPrice(item.price, item.currency)}`));
+      });
+      if (displayItems.length > 4) {
+        previewList.append(make("li", "muted", `+${displayItems.length - 4} more`));
+      }
+      card.append(previewList);
+
+      const openBtn = make("button", "quiet-button", "Manage in All Products →");
+      openBtn.type = "button";
+      openBtn.addEventListener("click", () => {
+        if (typeof navigate === "function") navigate("#/products");
+      });
+      card.append(openBtn);
+      grid.append(card);
+    }
+  };
+
+  toggleBox.addEventListener("change", () => {
+    includeInactive = toggleBox.checked;
+    drawCollections();
+  });
+
+  drawCollections();
+  host.append(toggleLabel, grid);
 }
 
 export async function renderProductsView(host, api, options = {}) {
