@@ -258,7 +258,10 @@ import {
       );
       const btn = createElement("button", "quiet-button sidekick-task-btn", t.cta);
       btn.type = "button";
-      btn.addEventListener("click", () => navigate(t.route));
+      btn.addEventListener("click", () => {
+        navigate(t.route);
+        if (window.innerWidth <= 1120) setSidekickOpen(false);
+      });
       card.append(btn);
       list.append(card);
     });
@@ -275,7 +278,10 @@ import {
     ]) {
       const qb = createElement("button", "quiet-button", label);
       qb.type = "button";
-      qb.addEventListener("click", () => navigate(r));
+      qb.addEventListener("click", () => {
+        navigate(r);
+        if (window.innerWidth <= 1120) setSidekickOpen(false);
+      });
       quickGrid.append(qb);
     }
 
@@ -297,6 +303,11 @@ import {
   });
   document.getElementById("closeSidekick")?.addEventListener("click", () => {
     setSidekickOpen(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sidekickDrawer && !sidekickDrawer.hidden) {
+      setSidekickOpen(false);
+    }
   });
 
   // ----------------------------------------

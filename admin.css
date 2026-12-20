@@ -3085,5 +3085,7 @@ select{
     right: 10px;
     width: auto;
     max-width: none;
+    z-index: 85;
+    pointer-events: auto;
   }
 }
