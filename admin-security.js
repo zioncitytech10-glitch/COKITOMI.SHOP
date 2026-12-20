@@ -60,11 +60,10 @@ export async function renderSecurityView(host, api) {
       const rows = [
         ["Supabase Database & Auth", "RLS enforced across all private tables", Boolean(i.supabase?.configured), "Connected"],
         ["AliExpress Open Service", `Target margin: ${i.aliexpress?.targetMarginPercent ?? 50}% · Auto-ordering: ${i.aliexpress?.orderingEnabled ? "Enabled" : "Disabled (safe)"}`, Boolean(i.aliexpress?.connected), i.aliexpress?.connected ? "Connected" : i.aliexpress?.configured ? "OAuth Needed" : "Unconfigured"],
-        ["CJdropshipping (Legacy)", "Historical supplier research compatibility", Boolean(i.cjDropshipping?.configured), i.cjDropshipping?.configured ? "Configured" : "Not configured"],
         ["Stripe Checkout & Webhooks", "Required for live customer payments & verified revenue", Boolean(i.stripe?.configured), i.stripe?.configured ? "Active" : "Awaiting Keys"],
         ["Meta Marketing API", `Mode: ${i.meta?.readOnly === false ? "Read/Write" : "Read-only"}`, Boolean(i.meta?.connected), i.meta?.connected ? "Connected" : i.meta?.configured ? "Ready for OAuth" : "Awaiting App Keys"],
         ["TikTok Marketing API", `Mode: ${i.tiktok?.readOnly === false ? "Read/Write" : "Read-only"}`, Boolean(i.tiktok?.connected), i.tiktok?.connected ? "Connected" : i.tiktok?.configured ? "Ready for OAuth" : "Awaiting App Keys"],
-        ["Website Traffic Analytics", i.webAnalytics?.provider ? `Provider: ${i.webAnalytics.provider}` : "No analytics provider connected", Boolean(i.webAnalytics?.configured), i.webAnalytics?.configured ? "Configured" : "Not configured"],
+        ["Website Traffic Analytics", `Provider: ${i.webAnalytics?.provider || "cokitomi_first_party"} (First-party telemetry)`, i.webAnalytics?.configured !== false, i.webAnalytics?.configured !== false ? "Connected" : "Not configured"],
       ];
       for (const [title, desc, ok, stateLabel] of rows) {
         const row = make("div", "supplier-variant");

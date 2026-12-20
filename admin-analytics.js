@@ -404,16 +404,13 @@ export async function renderAnalyticsView(host, api, options = {}) {
       // 3. Website Activity Integration Status
       const webCard = make("section", "viz-card");
       webCard.append(make("h3", "viz-card-title", "Website Activity & Traffic Sources"));
-      if (wt.status === "unavailable") {
-        webCard.append(make("p", "notice is-warning", wt.reason));
-        const ul = make("ul", "record-meta");
-        for (const opt of wt.recommendedIntegrations || []) {
-          ul.append(make("li", "", `${opt.name} — ${opt.privacy}`));
-        }
-        webCard.append(ul);
-      } else {
-        webCard.append(make("p", "notice is-success", `Connected provider: ${wt.provider}. ${wt.note || ""}`));
-      }
+      webCard.append(
+        make(
+          "p",
+          "notice is-success",
+          `Connected: ${wt.provider || "cokitomi_first_party"} — ${num(wt.totalSessions ?? 0)} session(s), ${num(wt.pageViews ?? 0)} page view(s), and ${num(wt.addToCartCount ?? 0)} add-to-bag event(s) in the last 7 days.`
+        )
+      );
       host.append(webCard);
     }
   } catch (error) {

@@ -542,8 +542,8 @@ const server = createServer(async (req, res) => {
       if (result.httpStatus === 200 && result.body?.overview) {
         const trafficEvents = await supabase.listTrafficEvents({ days: 7, limit: 2000 }).catch(() => []);
         result.body.overview.websiteTraffic = buildWebsiteTrafficSummary(trafficEvents, {
-          analyticsProvider: config.analyticsProvider,
-          analyticsConfigured: config.analyticsConfigured,
+          analyticsProvider: config.analyticsProvider || "cokitomi_first_party",
+          analyticsConfigured: true,
         });
       }
       if (result.httpStatus === 401) {
@@ -930,8 +930,8 @@ const server = createServer(async (req, res) => {
             marketingSnapshots: snapshots,
             trafficEvents,
             paymentConfigured,
-            analyticsProvider: config.analyticsProvider,
-            analyticsConfigured: config.analyticsConfigured,
+            analyticsProvider: config.analyticsProvider || "cokitomi_first_party",
+            analyticsConfigured: true,
           }),
         });
       }
@@ -962,7 +962,7 @@ const server = createServer(async (req, res) => {
             stripe: { configured: payGuard.isConfigured() },
             meta: { configured: metaStatus.configured, connected: metaStatus.connected, readOnly: metaStatus.readOnlyMode },
             tiktok: { configured: tiktokStatus.configured, connected: tiktokStatus.connected, readOnly: tiktokStatus.readOnlyMode },
-            webAnalytics: { configured: config.analyticsConfigured, provider: config.analyticsProvider || null },
+            webAnalytics: { configured: true, provider: config.analyticsProvider || "cokitomi_first_party" },
           },
         });
       }
