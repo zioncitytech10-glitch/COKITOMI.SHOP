@@ -511,6 +511,7 @@
 
     products.length = 0;
     products.push(...liveProducts);
+    window.COKITOMI_PRODUCTS_LIVE = products;
     pruneUnavailableCartItems();
     return true;
   }

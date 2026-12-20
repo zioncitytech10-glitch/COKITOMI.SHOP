@@ -11,16 +11,16 @@
   ];
 
   const COLLECTION_IMAGES = {
-    "best-sellers": "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95",
-    "rose-teddy-bears": "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95",
-    "rose-bouquets": "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1600&q=95",
-    "giant-teddy-bears": "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95",
-    "birthday-gifts": "assets/story/frame-055.jpg",
-    "anniversary-gifts": "assets/story/frame-115.jpg",
-    "christmas-gifts": "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=1600&q=95",
-    "valentines-gifts": "assets/story/frame-125.jpg",
-    "luxury-teddy-bears": "assets/story/frame-038.jpg",
-    "personalized-gifts": "assets/products/amigo-classic-teddy-alt.png",
+    "best-sellers": "https://ae01.alicdn.com/kf/Hc6d29335b9b64f3e8277e1cd7be01912A.jpg",
+    "rose-teddy-bears": "https://ae01.alicdn.com/kf/S39800e96e6f0423e94eb5b45d7e949ab1.jpg",
+    "rose-bouquets": "https://ae01.alicdn.com/kf/Sa5a4d5c092fb4582bd9f3b668ea6784dd.png",
+    "giant-teddy-bears": "https://ae01.alicdn.com/kf/Sd16c2ffdf2ed47d5a5ae4dd6652cab1b0.jpg",
+    "birthday-gifts": "https://ae01.alicdn.com/kf/H8702333ddf964defb04f01840e4633a4n.jpg",
+    "anniversary-gifts": "https://ae01.alicdn.com/kf/S307f9172eda14dd3a7f20b1adef72ce5z.png",
+    "christmas-gifts": "https://ae01.alicdn.com/kf/S5b97109035a149bf8149266a6d6a05e5c.jpg",
+    "valentines-gifts": "https://ae01.alicdn.com/kf/S59322c84de52448caa416cc7b651d27fp.jpg",
+    "luxury-teddy-bears": "https://ae01.alicdn.com/kf/Se201188162464ab2ab17878e3512f421I.jpg",
+    "personalized-gifts": "https://ae01.alicdn.com/kf/S46d02ffbdce44feea6fd27d784a990fdx.jpg",
   };
 
   function frameSrc(n) {
@@ -147,7 +147,7 @@
 
   function initCollectionsNavigator() {
     const collections = window.COKITOMI_COLLECTIONS || [];
-    let products = window.COKITOMI_PRODUCTS || [];
+    let products = window.COKITOMI_PRODUCTS_LIVE || window.COKITOMI_PRODUCTS || [];
     const pillsHost = document.getElementById("collectionNavPills");
     const spotlightImg = document.getElementById("spotlightImage");
     const spotlightBadge = document.getElementById("spotlightBadge");

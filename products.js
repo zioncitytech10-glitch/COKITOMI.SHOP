@@ -5,61 +5,61 @@ window.COKITOMI_COLLECTIONS = [
     id: "best-sellers",
     name: "Best Sellers",
     description: "The little favourites that make thoughtful teddy bear gifts.",
-    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/Hc6d29335b9b64f3e8277e1cd7be01912A.jpg"
   },
   {
     id: "rose-teddy-bears",
     name: "Rose Teddy Bears",
     description: "Romantic teddy gifts for a note, a date, or a just-because hug.",
-    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/S39800e96e6f0423e94eb5b45d7e949ab1.jpg"
   },
   {
     id: "rose-bouquets",
     name: "Rose Bouquets",
     description: "Thoughtful rose bouquets and preserved flower gifts for meaningful moments.",
-    image: "https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/Sa5a4d5c092fb4582bd9f3b668ea6784dd.png"
   },
   {
     id: "giant-teddy-bears",
     name: "Giant Teddy Bears",
-    description: "Explore this collection as larger demo teddy listings are added.",
-    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95"
+    description: "Oversized plush companions crafted for unforgettable hugs and room-filling surprises.",
+    image: "https://ae01.alicdn.com/kf/Sd16c2ffdf2ed47d5a5ae4dd6652cab1b0.jpg"
   },
   {
     id: "birthday-gifts",
     name: "Birthday Gifts",
     description: "A soft surprise to make their birthday feel a little more special.",
-    image: "https://images.unsplash.com/photo-1559454403-b8fb88521f11?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/H8702333ddf964defb04f01840e4633a4n.jpg"
   },
   {
     id: "anniversary-gifts",
     name: "Anniversary Gifts",
     description: "A little reminder of the love and memories you share.",
-    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/S307f9172eda14dd3a7f20b1adef72ce5z.png"
   },
   {
     id: "christmas-gifts",
     name: "Christmas & Holiday Gifts",
     description: "Festive teddy bears, cosy winter companions, and holiday gift sets.",
-    image: "https://images.unsplash.com/photo-1577568315884-9372fbdd39f4?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/S5b97109035a149bf8149266a6d6a05e5c.jpg"
   },
   {
     id: "valentines-gifts",
     name: "Valentine's Day Gifts",
     description: "Heartfelt teddy bears, preserved roses, and romantic keepsakes.",
-    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95"
+    image: "https://ae01.alicdn.com/kf/S59322c84de52448caa416cc7b651d27fp.jpg"
   },
   {
     id: "luxury-teddy-bears",
     name: "Luxury Teddy Bears",
-    description: "A collection for elevated teddy gifts. Demo listings are coming soon.",
-    image: "https://images.unsplash.com/photo-1708360459857-9563d80d3acb?auto=format&fit=crop&w=1600&q=95"
+    description: "Boutique plush companions and elevated keepsake editions.",
+    image: "https://ae01.alicdn.com/kf/Se201188162464ab2ab17878e3512f421I.jpg"
   },
   {
     id: "personalized-gifts",
     name: "Personalized Gifts",
-    description: "Personalized options will appear here when confirmed products are available.",
-    image: "https://images.unsplash.com/photo-1562040506-a9b32cb51b94?auto=format&fit=crop&w=1600&q=95"
+    description: "Thoughtful keepsake bears and gift boxes made for personal milestones.",
+    image: "https://ae01.alicdn.com/kf/S46d02ffbdce44feea6fd27d784a990fdx.jpg"
   }
 ];
 
