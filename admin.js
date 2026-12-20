@@ -1733,14 +1733,26 @@ import {
     }
   });
 
-  // Real-time store sync every 30s (skips if tab hidden or user is typing in a form)
-  window.setInterval(() => {
+  function updateLiveSyncBadge() {
+    const pill = document.querySelector(".env-pill");
+    if (pill) {
+      pill.textContent = `Live · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    }
+  }
+
+  // Real-time store sync every 30s & on tab focus (skips while user is typing in a form)
+  function runRealtimeSync() {
     if (!adminApi || dashboardView.hidden || document.hidden) return;
     const active = document.activeElement?.tagName;
     if (active === "INPUT" || active === "TEXTAREA" || active === "SELECT") return;
     const { section } = parseRoute();
-    if (["overview", "orders", "customers", "analytics", "finance"].includes(section)) {
-      void handleRoute();
+    if (["overview", "orders", "customers", "analytics", "finance", "marketing"].includes(section)) {
+      void Promise.resolve(handleRoute()).finally(updateLiveSyncBadge);
     }
-  }, 30000);
+  }
+
+  window.setInterval(runRealtimeSync, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) runRealtimeSync();
+  });
 })();
