@@ -223,45 +223,6 @@
     }
     const featuredCollections = document.getElementById("featuredCollections");
     if (featuredCollections) featuredCollections.innerHTML = collections.slice(0, 4).map(collectionCard).join("");
-
-    // Live interactive collection showcase on the main store page (all 100 products)
-    const homeFilterBar = document.getElementById("homeCollectionFilterBar");
-    const homeCount = document.getElementById("homeCollectionCount");
-    const homeGrid = document.getElementById("homeCollectionProducts");
-    if (homeFilterBar && homeGrid) {
-      let activeCol = "all";
-      const renderHomeCollection = (colId) => {
-        activeCol = colId;
-        const filtered = colId === "all"
-          ? products
-          : products.filter(p => (p.collections || []).includes(colId));
-        if (homeCount) {
-          homeCount.textContent = `${filtered.length} product${filtered.length === 1 ? "" : "s"}`;
-        }
-        renderProducts("homeCollectionProducts", filtered);
-        homeFilterBar.querySelectorAll(".home-col-tab").forEach(btn => {
-          const isSel = btn.dataset.collectionId === colId;
-          btn.classList.toggle("is-active", isSel);
-          btn.setAttribute("aria-selected", String(isSel));
-        });
-      };
-
-      const tabs = [{ id: "all", name: "All Gifts", count: products.length }].concat(
-        collections.map(c => ({
-          id: c.id,
-          name: c.name,
-          count: products.filter(p => (p.collections || []).includes(c.id)).length,
-        }))
-      );
-      homeFilterBar.innerHTML = tabs
-        .map(t => `<button type="button" role="tab" class="home-col-tab${t.id === activeCol ? " is-active" : ""}" data-collection-id="${escapeHtml(t.id)}" aria-selected="${t.id === activeCol}">${escapeHtml(t.name)} <span>(${t.count})</span></button>`)
-        .join("");
-
-      homeFilterBar.querySelectorAll(".home-col-tab").forEach(btn => {
-        btn.addEventListener("click", () => renderHomeCollection(btn.dataset.collectionId));
-      });
-      renderHomeCollection(activeCol);
-    }
   }
 
   function initShop() {
