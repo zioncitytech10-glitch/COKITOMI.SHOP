@@ -28,12 +28,22 @@
   const termsWrap = document.getElementById("termsWrap");
   const promoPill = document.getElementById("authPromoPill");
   const promoClose = document.getElementById("authPromoClose");
-  const sendEmailCodeBtn = document.getElementById("sendEmailCodeBtn");
-  const sendPhoneCodeBtn = document.getElementById("sendPhoneCodeBtn");
   const googleBtn = document.getElementById("custGoogleBtn");
+  const humanCheck = document.getElementById("custHumanCheck");
+  const humanAnswer = document.getElementById("custHumanAnswer");
+  const humanPrompt = document.getElementById("humanChallengePrompt");
 
-  let authMode = "signup"; // "signup" | "signin"
+  let authMode = "signin"; // Default to Sign In so Sign Up isn't forced on every visit
   let authMethod = "email"; // "email" | "phone"
+  let expectedHumanSum = 7;
+
+  function refreshHumanChallenge() {
+    const a = 2 + Math.floor(Math.random() * 6);
+    const b = 1 + Math.floor(Math.random() * 7);
+    expectedHumanSum = a + b;
+    if (humanPrompt) humanPrompt.textContent = `Quick check: What is ${a} + ${b}?`;
+    if (humanAnswer) humanAnswer.value = "";
+  }
 
   function setNotice(message, tone = "") {
     if (!authNotice) return;
@@ -101,23 +111,6 @@
     });
   });
 
-  function startCountdown(btn, seconds = 60) {
-    if (!btn) return;
-    let left = seconds;
-    btn.disabled = true;
-    btn.textContent = `${left}s`;
-    const timer = window.setInterval(() => {
-      left -= 1;
-      if (left <= 0) {
-        window.clearInterval(timer);
-        btn.disabled = false;
-        btn.textContent = "Send";
-      } else {
-        btn.textContent = `${left}s`;
-      }
-    }, 1000);
-  }
-
   function formatE164Phone() {
     const prefix = document.getElementById("custPhoneCodePrefix")?.value || "+1";
     const raw = (document.getElementById("custPhoneNumber")?.value || "").replace(/[^\d]/g, "");
@@ -126,6 +119,7 @@
     return `${prefix}${trimmed}`;
   }
 
+  refreshHumanChallenge();
   syncAuthUI();
 
   const sb = window.cokitomiSupabase;
@@ -204,44 +198,6 @@
     }
   }
 
-  sendEmailCodeBtn?.addEventListener("click", async () => {
-    const email = (document.getElementById("custEmail")?.value || "").trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setNotice("Please enter a valid email address first.", "error");
-      return;
-    }
-    setNotice("Sending verification code to your email…");
-    const { error } = await sb.auth.signInWithOtp({
-      email,
-      options: { shouldCreateUser: authMode === "signup" },
-    });
-    if (error) {
-      setNotice(error.message || "Could not send verification code.", "error");
-      return;
-    }
-    startCountdown(sendEmailCodeBtn, 60);
-    setNotice("Verification code sent! Check your email inbox.", "success");
-  });
-
-  sendPhoneCodeBtn?.addEventListener("click", async () => {
-    const phone = formatE164Phone();
-    if (!phone || phone.length < 8) {
-      setNotice("Please enter a valid phone number first.", "error");
-      return;
-    }
-    setNotice("Sending SMS verification code…");
-    const { error } = await sb.auth.signInWithOtp({
-      phone,
-      options: { shouldCreateUser: authMode === "signup" },
-    });
-    if (error) {
-      setNotice(error.message || "SMS verification is not enabled yet. Please use Email or Google.", "error");
-      return;
-    }
-    startCountdown(sendPhoneCodeBtn, 60);
-    setNotice("SMS verification code sent to your phone.", "success");
-  });
-
   authForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const isSignUp = authMode === "signup";
@@ -250,6 +206,11 @@
     const confirmPassword = document.getElementById("custConfirmPassword")?.value || "";
     const inviteCode = (document.getElementById("custInviteCode")?.value || "").trim();
     const [countryCode, currency] = (document.getElementById("custCountry")?.value || "US|USD").split("|");
+
+    if (!humanCheck?.checked || Number((humanAnswer?.value || "").trim()) !== expectedHumanSum) {
+      setNotice("Please confirm the Human Check and enter the correct sum.", "error");
+      return;
+    }
 
     if (isSignUp) {
       const termsChecked = Boolean(document.getElementById("custTermsCheck")?.checked);
@@ -272,27 +233,8 @@
     try {
       if (!isPhone) {
         const email = (document.getElementById("custEmail")?.value || "").trim();
-        const emailCode = (document.getElementById("custEmailCode")?.value || "").trim();
         if (!email) {
           setNotice("Please enter your email address.", "error");
-          return;
-        }
-
-        if (emailCode) {
-          setNotice("Verifying your code…");
-          const { data, error } = await sb.auth.verifyOtp({ email, token: emailCode, type: "email" });
-          if (error || !data?.session) {
-            setNotice(error?.message || "Invalid or expired verification code.", "error");
-            return;
-          }
-          if (isSignUp && password.length >= 8) {
-            await sb.auth.updateUser({
-              password,
-              data: { country: countryCode, currency, invite_code: inviteCode || undefined },
-            });
-          }
-          setNotice("");
-          await renderPortal(data.session);
           return;
         }
 
@@ -329,30 +271,10 @@
         return;
       }
 
-      // Phone Number flow
       const phone = formatE164Phone();
-      const phoneCode = (document.getElementById("custPhoneCode")?.value || "").trim();
       const backupEmail = (document.getElementById("custBackupEmail")?.value || "").trim();
       if (!phone || phone.length < 8) {
         setNotice("Please enter a valid phone number.", "error");
-        return;
-      }
-
-      if (phoneCode) {
-        setNotice("Verifying SMS code…");
-        const { data, error } = await sb.auth.verifyOtp({ phone, token: phoneCode, type: "sms" });
-        if (error || !data?.session) {
-          setNotice(error?.message || "Invalid or expired SMS verification code.", "error");
-          return;
-        }
-        if (isSignUp && password.length >= 8) {
-          await sb.auth.updateUser({
-            password,
-            data: { backup_email: backupEmail || undefined, invite_code: inviteCode || undefined },
-          });
-        }
-        setNotice("");
-        await renderPortal(data.session);
         return;
       }
 
@@ -366,14 +288,14 @@
           },
         });
         if (error) {
-          setNotice(error.message || "Phone sign up failed. Try Email or Google.", "error");
+          setNotice(error.message || "Phone sign up is not enabled yet. Please use Email or Google.", "error");
           return;
         }
         if (data?.session) {
           setNotice("");
           await renderPortal(data.session);
         } else {
-          setNotice("Account created! Enter the SMS verification code sent to your phone.", "success");
+          setNotice("Account created! You can now sign in.", "success");
         }
         return;
       }
@@ -408,6 +330,7 @@
     portalPanel.hidden = true;
     authPanel.hidden = false;
     authForm?.reset();
+    refreshHumanChallenge();
     syncAuthUI();
   });
 

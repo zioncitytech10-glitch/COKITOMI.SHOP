@@ -474,33 +474,8 @@
       window.setTimeout(closeModal, 1100);
     });
 
-    // Pop up immediately after the intro finishes (if not already signed in or dismissed this session)
-    async function schedulePostIntroOpen() {
-      let alreadySignedIn = false;
-      try {
-        const { data } = await (window.cokitomiSupabase?.auth?.getSession() || Promise.resolve({ data: {} }));
-        alreadySignedIn = Boolean(data?.session?.user);
-      } catch {}
-      if (alreadySignedIn) return;
-      try {
-        if (sessionStorage.getItem("cokitomi_auth_prompted") === "1") return;
-      } catch {}
-
-      const introEl = document.querySelector(".cokitomi-intro");
-      if (!introEl) {
-        window.setTimeout(openModal, 450);
-        return;
-      }
-      const observer = new MutationObserver(() => {
-        if (!document.body.contains(introEl) || introEl.classList.contains("is-leaving")) {
-          observer.disconnect();
-          window.setTimeout(openModal, 550);
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-    }
-
-    void schedulePostIntroOpen();
+    // Do not auto-pop the sign-up modal on page load; users can open it via #openAuthModalBtn or account.html
+    try { sessionStorage.setItem("cokitomi_auth_prompted", "1"); } catch {}
   }
 
   function initGiftConcierge() {

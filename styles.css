@@ -648,3 +648,134 @@ body.intro-active{overflow:hidden}
   .auth-shell{border-radius:20px;margin:0 -4px 36px}
   .auth-card-sheet{padding:18px 16px 24px}
 }
+
+.auth-human-box{
+  border:1px solid #dbeafe;
+  background:#f8fbff;
+  border-radius:16px;
+  padding:12px 14px;
+  display:grid;
+  gap:10px;
+}
+.auth-human-check{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  font-size:.84rem;
+  color:#1e293b;
+  cursor:pointer;
+}
+.auth-human-check input[type="checkbox"]{
+  width:17px;
+  height:17px;
+  accent-color:#0b5fff;
+  flex:none;
+}
+.auth-human-challenge{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  font-size:.83rem;
+  color:#475569;
+}
+.auth-human-challenge input{
+  width:88px;
+  min-height:36px;
+  padding:0 10px;
+  border:1px solid #cbd5e1;
+  border-radius:999px;
+  background:#fff;
+  font:inherit;
+  text-align:center;
+  color:#0f172a;
+}
+.auth-bot-note{
+  margin:10px 0 0;
+  font-size:.8rem;
+  color:#64748b;
+  text-align:center;
+}
+
+/* ===== AI AGENT / BOT ROMANTIC GIFT GUIDE (agent-guide.html) ===== */
+.agent-guide-hero{
+  max-width:1040px;
+  margin:0 auto 28px;
+  padding:28px;
+  border-radius:20px;
+  background:linear-gradient(135deg,#fff5f2 0%,#f5f0ff 100%);
+  border:1px solid #eadfd9;
+}
+.agent-guide-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-top:16px;
+}
+.agent-occasion-section{
+  max-width:1040px;
+  margin:0 auto 32px;
+}
+.agent-occasion-section h2{
+  font-family:"Playfair Display",Georgia,serif;
+  font-size:1.5rem;
+  margin:0 0 6px;
+}
+.agent-occasion-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+  gap:16px;
+  margin-top:14px;
+}
+.agent-item-card{
+  background:#fff;
+  border:1px solid #eadfd9;
+  border-radius:16px;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+}
+.agent-item-card img{
+  width:100%;
+  aspect-ratio:4/3;
+  object-fit:cover;
+  background:#fcfaf9;
+}
+.agent-item-body{
+  padding:14px;
+  display:grid;
+  gap:8px;
+  flex:1;
+}
+.agent-item-body h3{
+  margin:0;
+  font-size:.98rem;
+  line-height:1.35;
+}
+.agent-item-price{
+  font-weight:700;
+  color:#1f1715;
+}
+.agent-item-actions{
+  display:flex;
+  gap:8px;
+  margin-top:auto;
+  padding-top:6px;
+}
+.agent-json-panel{
+  max-width:1040px;
+  margin:24px auto 48px;
+  padding:20px;
+  border-radius:16px;
+  background:#1f1715;
+  color:#f9f5f2;
+}
+.agent-json-panel pre{
+  margin:12px 0 0;
+  max-height:360px;
+  overflow:auto;
+  font-size:.78rem;
+  line-height:1.45;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
