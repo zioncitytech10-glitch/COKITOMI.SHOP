@@ -2,8 +2,6 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { loadConfig } from "./config.js";
-import { CjClient } from "./cj-client.js";
-import { ProductDiscovery } from "./discovery.js";
 import { AliExpressClient } from "./aliexpress-client.js";
 import { AliExpressDiscovery } from "./aliexpress-discovery.js";
 import { AccessGuard } from "./cse/access-guard.js";
@@ -20,6 +18,7 @@ import {
   buildUnifiedMarketingSummary,
   buildFinanceSummary,
   buildAnalyticsSummary,
+  buildWebsiteTrafficSummary,
 } from "./business-analytics.js";
 import {
   authenticateAdmin,
@@ -37,18 +36,6 @@ const supabase = new SupabaseService({
   publishableKey: config.supabasePublishableKey,
   serviceRoleKey: config.supabaseServiceRoleKey,
 });
-
-const cj = new CjClient({
-  apiKey: config.cjApiKey,
-  baseUrl: config.cjBaseUrl,
-  minIntervalMs: config.requestIntervalMs,
-  maxRateLimitRetries: config.maxRateLimitRetries,
-  circuitBreakerThreshold: config.circuitBreakerThreshold,
-  cooldownBaseMs: config.cooldownBaseMs,
-  cooldownMaxMs: config.cooldownMaxMs,
-});
-
-const discovery = new ProductDiscovery({ cj, config, supabase });
 
 const aliexpress = new AliExpressClient({
   appKey: config.aliexpressAppKey,
@@ -514,6 +501,31 @@ const server = createServer(async (req, res) => {
       }
     }
 
+    // Public first-party storefront web traffic telemetry (privacy-safe: no IPs or PII stored)
+    if (req.method === "POST" && url.pathname === "/api/telemetry/visit") {
+      const rl = accessGuard.checkRateLimit({ bucket: "telemetry_visit", subject: clientIp, maxRequests: 120, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many requests" });
+      const body = await readJson(req);
+      const sessionId = String(body.sessionId || "").trim().slice(0, 80);
+      const eventType = ["page_view", "add_to_bag", "checkout_start"].includes(body.eventType) ? body.eventType : "page_view";
+      const pagePath = String(body.pagePath || "/").trim().slice(0, 200) || "/";
+      const deviceType = ["mobile", "desktop", "tablet", "agentic", "other"].includes(body.deviceType) ? body.deviceType : "desktop";
+      const channel = String(body.channel || "direct").trim().toLowerCase().slice(0, 40) || "direct";
+      const countryHeader = req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || body.country || "Unknown";
+      const country = String(countryHeader).trim().slice(0, 40) || "Unknown";
+      if (sessionId.length >= 8) {
+        await supabase.recordTrafficEvent({
+          session_id: sessionId,
+          event_type: eventType,
+          page_path: pagePath,
+          device_type: deviceType,
+          channel,
+          country,
+        });
+      }
+      return send(res, 200, { ok: true });
+    }
+
     // Administrator dashboard overview
     if (
       req.method === "GET" &&
@@ -527,6 +539,13 @@ const server = createServer(async (req, res) => {
         supabase,
         paymentConfigured: payGuard.isConfigured(),
       });
+      if (result.httpStatus === 200 && result.body?.overview) {
+        const trafficEvents = await supabase.listTrafficEvents({ days: 7, limit: 2000 }).catch(() => []);
+        result.body.overview.websiteTraffic = buildWebsiteTrafficSummary(trafficEvents, {
+          analyticsProvider: config.analyticsProvider,
+          analyticsConfigured: config.analyticsConfigured,
+        });
+      }
       if (result.httpStatus === 401) {
         void accessGuard.logSecurityEvent({
           eventType: "admin_auth_denied",
@@ -551,7 +570,6 @@ const server = createServer(async (req, res) => {
         authorization: req.headers.authorization,
         diagnosticToken: config.diagnosticBearerToken,
         supabase,
-        cj,
       });
 
       return send(res, result.httpStatus, result.body);
@@ -892,11 +910,12 @@ const server = createServer(async (req, res) => {
       // Analytics Summary
       if (req.method === "GET" && url.pathname === "/api/admin/analytics/summary") {
         const paymentConfigured = payGuard.isConfigured();
-        const [orders, customers, checkoutSessions, snapshots] = await Promise.all([
+        const [orders, customers, checkoutSessions, snapshots, trafficEvents] = await Promise.all([
           supabase.listOrdersForReporting({ limit: 1000 }),
           supabase.listCustomerProfilesForReporting({ limit: 1000 }),
           supabase.listCheckoutSessionsForReporting({ limit: 1000 }),
           supabase.listMarketingCampaignSnapshots({ limit: 1000 }).catch(() => []),
+          supabase.listTrafficEvents({ days: 7, limit: 2000 }).catch(() => []),
         ]);
         const paidOrderIds = orders
           .filter((o) => o.payment_reference && ["paid", "submitted_to_supplier", "processing", "shipped", "delivered"].includes(o.status))
@@ -909,6 +928,7 @@ const server = createServer(async (req, res) => {
             customers,
             checkoutSessions,
             marketingSnapshots: snapshots,
+            trafficEvents,
             paymentConfigured,
             analyticsProvider: config.analyticsProvider,
             analyticsConfigured: config.analyticsConfigured,
@@ -939,7 +959,6 @@ const server = createServer(async (req, res) => {
               orderingEnabled: config.aliexpressOrderingEnabled,
               targetMarginPercent: Math.round((config.targetMargin || 0.5) * 100),
             },
-            cjDropshipping: { configured: Boolean(config.cjApiKey) },
             stripe: { configured: payGuard.isConfigured() },
             meta: { configured: metaStatus.configured, connected: metaStatus.connected, readOnly: metaStatus.readOnlyMode },
             tiktok: { configured: tiktokStatus.configured, connected: tiktokStatus.connected, readOnly: tiktokStatus.readOnlyMode },
@@ -1040,40 +1059,6 @@ const server = createServer(async (req, res) => {
           orderingEnabled: config.aliexpressOrderingEnabled,
           payload,
         });
-      }
-
-      // CJ supplier research
-      if (
-        req.method === "POST" &&
-        url.pathname === "/api/admin/cj/research"
-      ) {
-        const body = await readJson(req);
-        const keywords = body.keywords === undefined ? undefined : body.keywords;
-        const category = body.category === undefined ? "teddy_bears" : body.category;
-        // Supplier discovery is category-driven only. Seasonal merchandising is
-        // assigned later and must never gate or alter CJ product searches.
-        const season = "year_round";
-        if (!["teddy_bears", "rose_bouquets", "romantic_gifts"].includes(category)) {
-          return send(res, 400, { error: "Invalid research category" });
-        }
-
-        if (
-          keywords !== undefined &&
-          (
-            !Array.isArray(keywords) ||
-            keywords.some(
-              (x) => typeof x !== "string" || x.length > 80,
-            )
-          )
-        ) {
-          return send(res, 400, {
-            error: "keywords must be an array of short search terms",
-          });
-        }
-
-        const result = await discovery.research({ keywords, category, season });
-
-        return send(res, 200, result);
       }
 
       // List storefront products
@@ -1352,7 +1337,7 @@ const server = createServer(async (req, res) => {
           ) {
             return send(res, 409, {
               error:
-                "A product with this CJ ID or slug already exists",
+                "A product with this supplier ID or slug already exists",
             });
           }
 

@@ -711,4 +711,64 @@
       .then(refreshCatalogueFromSupabase)
       .catch(() => console.warn("COKITOMI: Supabase catalogue unavailable; using local products."));
   }
+
+  // First-party, cookie-free storefront web traffic analytics
+  function initStorefrontTraffic() {
+    const TELEMETRY_URL = "https://cokitomi-api.onrender.com/api/telemetry/visit";
+    const getSid = () => {
+      try {
+        let sid = sessionStorage.getItem("cokitomi_sid");
+        if (!sid) {
+          sid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+          sessionStorage.setItem("cokitomi_sid", sid);
+        }
+        return sid;
+      } catch {
+        return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      }
+    };
+    const detectDevice = () => {
+      if (navigator.webdriver || document.body.dataset.page === "agent-guide") return "agentic";
+      const w = window.innerWidth || 1024;
+      if (w <= 640) return "mobile";
+      if (w <= 1024) return "tablet";
+      return "desktop";
+    };
+    const detectChannel = () => {
+      const utm = new URLSearchParams(window.location.search).get("utm_source") || "";
+      const ref = (document.referrer || "").toLowerCase();
+      const src = `${utm} ${ref}`.toLowerCase();
+      if (src.includes("google")) return "google";
+      if (src.includes("instagram")) return "instagram";
+      if (src.includes("tiktok")) return "tiktok";
+      if (ref && !ref.includes(window.location.hostname)) return "direct";
+      return "shop";
+    };
+    const sendEvent = (eventType) => {
+      try {
+        fetch(TELEMETRY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          keepalive: true,
+          body: JSON.stringify({
+            sessionId: getSid(),
+            eventType,
+            pagePath: window.location.pathname || "/",
+            deviceType: detectDevice(),
+            channel: detectChannel(),
+          }),
+        }).catch(() => {});
+      } catch {}
+    };
+
+    const pageType = document.body.dataset.page || "";
+    sendEvent(pageType === "checkout" ? "checkout_start" : "page_view");
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("[data-add-to-bag], [data-add-to-cart]")) {
+        sendEvent("add_to_bag");
+      }
+    });
+  }
+
+  initStorefrontTraffic();
 })();

@@ -1184,4 +1184,32 @@ export class SupabaseService {
     return rows[0] || null;
   }
 
+  async recordTrafficEvent(event) {
+    try {
+      const rows = await this.#db("storefront_traffic_events?select=id", {
+        method: "POST",
+        body: event,
+        query: "",
+      });
+      return rows[0] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async listTrafficEvents({ days = 7, limit = 2000 } = {}) {
+    try {
+      const since = new Date(Date.now() - Math.max(1, Number(days) || 7) * 86400000).toISOString();
+      const params = new URLSearchParams({
+        select: "session_id,event_type,page_path,device_type,channel,country,created_at",
+        order: "created_at.desc",
+        limit: String(Math.min(5000, Math.max(1, Number(limit) || 2000))),
+      });
+      params.append("created_at", `gte.${since}`);
+      return await this.#db(`storefront_traffic_events?${params}`);
+    } catch {
+      return [];
+    }
+  }
+
 }

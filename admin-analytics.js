@@ -217,12 +217,14 @@ export async function renderAnalyticsView(host, api, options = {}) {
     if (subView === "overview" || subView === "funnel") {
       const checkoutCount = Number(conv.checkoutSessionsCreated) || 0;
       const paidCount = Number(conv.verifiedPaidOrders) || 0;
+      const wtDev = wt.byDevice || {};
+      const wtCh = wt.byChannel || {};
 
       const funnelSteps = [
-        { label: "Profiles", count: Number(cg.totalProfiles) || 0 },
-        { label: "Checkout Quotes", count: checkoutCount },
+        { label: "Sessions", count: Number(wt.totalSessions ?? 0) },
+        { label: "Add to cart", count: Number(wt.addToCartCount ?? 0) },
+        { label: "Checkout Quotes", count: Math.max(checkoutCount, Number(wt.checkoutStartCount ?? 0)) },
         { label: "Paid Orders", count: paidCount },
-        { label: "Repeat Buyers", count: Number(cg.repeatBuyers) || 0 },
       ];
 
       const funnelGrid = make("div", subView === "funnel" ? "two-col-grid" : "three-col-grid");
@@ -238,15 +240,15 @@ export async function renderAnalyticsView(host, api, options = {}) {
         funnelGrid.append(
           renderSessionsGauge({
             title: "User sessions",
-            total: "0",
-            subtitle: "live",
+            total: num(wt.totalSessions ?? 0),
+            subtitle: "7d live",
             isPreview: false,
             segments: [
-              { label: "Mobile", value: 0, color: "#0095ff", dotClass: "blue" },
-              { label: "Desktop", value: 0, color: "#34b300", dotClass: "green" },
-              { label: "Tablet", value: 0, color: "#b3e0ff", dotClass: "sky" },
-              { label: "Agentic", value: 0, color: "#f97316", dotClass: "orange" },
-              { label: "Other", value: 0, color: "#ec4899", dotClass: "pink" },
+              { label: "Mobile", value: Number(wtDev.mobile ?? 0), color: "#0095ff", dotClass: "blue" },
+              { label: "Desktop", value: Number(wtDev.desktop ?? 0), color: "#34b300", dotClass: "green" },
+              { label: "Tablet", value: Number(wtDev.tablet ?? 0), color: "#b3e0ff", dotClass: "sky" },
+              { label: "Agentic", value: Number(wtDev.agentic ?? 0), color: "#f97316", dotClass: "orange" },
+              { label: "Other", value: Number(wtDev.other ?? 0), color: "#ec4899", dotClass: "pink" },
             ],
           })
         );
@@ -255,14 +257,14 @@ export async function renderAnalyticsView(host, api, options = {}) {
       if (subView === "overview") {
         funnelGrid.append(
           renderChannelBars({
-            title: "Sales by channel",
+            title: "Traffic & sales by channel",
             isPreview: false,
             channels: [
-              { key: "google", badge: "G", label: "Google", value: 0 },
-              { key: "instagram", badge: "IG", label: "Instagram", value: 0 },
-              { key: "shop", badge: "S", label: "Online Store", value: paidCount },
-              { key: "tiktok", badge: "TT", label: "TikTok", value: 0 },
-              { key: "direct", badge: "D", label: "Direct", value: 0 },
+              { key: "google", badge: "G", label: "Google", value: Number(wtCh.google ?? 0) },
+              { key: "instagram", badge: "IG", label: "Instagram", value: Number(wtCh.instagram ?? 0) },
+              { key: "shop", badge: "S", label: "Online Store", value: Number(wtCh.shop ?? 0) + paidCount },
+              { key: "tiktok", badge: "TT", label: "TikTok", value: Number(wtCh.tiktok ?? 0) },
+              { key: "direct", badge: "D", label: "Direct", value: Number(wtCh.direct ?? 0) },
             ],
           })
         );
@@ -273,27 +275,31 @@ export async function renderAnalyticsView(host, api, options = {}) {
 
     if (subView === "channels") {
       const paidCount = Number(conv.verifiedPaidOrders) || 0;
+      const wtCh = wt.byChannel || {};
+      const wtLocs = Array.isArray(wt.topLocations) && wt.topLocations.length
+        ? wt.topLocations.map((l) => ({ country: l.country, flag: "🌍", label: l.country, value: Number(l.count) || 0 }))
+        : [
+            { country: "United States", flag: "🇺🇸", label: "US", value: 0 },
+            { country: "Canada", flag: "🇨🇦", label: "CA", value: 0 },
+            { country: "United Kingdom", flag: "🇬🇧", label: "UK", value: 0 },
+          ];
       const chGrid = make("div", "two-col-grid");
       chGrid.append(
         renderChannelBars({
-          title: "Sales by channel",
+          title: "Traffic & sales by channel",
           isPreview: false,
           channels: [
-            { key: "google", badge: "G", label: "Google", value: 0 },
-            { key: "instagram", badge: "IG", label: "Instagram", value: 0 },
-            { key: "shop", badge: "S", label: "Online Store", value: paidCount },
-            { key: "tiktok", badge: "TT", label: "TikTok", value: 0 },
-            { key: "direct", badge: "D", label: "Direct", value: 0 },
+            { key: "google", badge: "G", label: "Google", value: Number(wtCh.google ?? 0) },
+            { key: "instagram", badge: "IG", label: "Instagram", value: Number(wtCh.instagram ?? 0) },
+            { key: "shop", badge: "S", label: "Online Store", value: Number(wtCh.shop ?? 0) + paidCount },
+            { key: "tiktok", badge: "TT", label: "TikTok", value: Number(wtCh.tiktok ?? 0) },
+            { key: "direct", badge: "D", label: "Direct", value: Number(wtCh.direct ?? 0) },
           ],
         }),
         renderLocationBars({
           title: "Top visitor locations",
           isPreview: false,
-          locations: [
-            { country: "United States", flag: "🇺🇸", label: "US", value: 0 },
-            { country: "Canada", flag: "🇨🇦", label: "CA", value: 0 },
-            { country: "United Kingdom", flag: "🇬🇧", label: "UK", value: 0 },
-          ],
+          locations: wtLocs,
         })
       );
       host.append(chGrid);

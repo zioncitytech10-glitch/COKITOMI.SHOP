@@ -546,43 +546,55 @@ import {
     );
     overviewContent.append(analyticsSplit);
 
-    // 3. Three-column Visual Insights (100% Real-Time Store Counts, 0 before launch)
+    // 3. Three-column Visual Insights (100% Real-Time Store & Web Traffic Counts)
     const totalOrdersNum = Number(overview.orders?.total?.value ?? 0);
     const completedOrdersNum = Number(overview.orderBreakdown?.completed?.value ?? 0);
     const totalCustomersNum = Number(overview.customers?.total?.value ?? 0);
+    const wt = overview.websiteTraffic || {};
+    const wtDev = wt.byDevice || {};
+    const wtCh = wt.byChannel || {};
+    const wtLocs = Array.isArray(wt.topLocations) && wt.topLocations.length
+      ? wt.topLocations.map((l) => ({ country: l.country, flag: "🌍", label: l.country, value: Number(l.count) || 0 }))
+      : [
+          { country: "United States", flag: "🇺🇸", label: "US", value: 0 },
+          { country: "Canada", flag: "🇨🇦", label: "CA", value: 0 },
+          { country: "United Kingdom", flag: "🇬🇧", label: "UK", value: 0 },
+        ];
+
     const threeCol = createElement("div", "three-col-grid");
     threeCol.append(
       renderFunnelChart({
         title: "Customer behavior",
         isPreview: false,
         steps: [
-          { label: "Registered Profiles", count: totalCustomersNum },
-          { label: "Orders Placed", count: totalOrdersNum },
-          { label: "Completed Orders", count: completedOrdersNum },
+          { label: "Sessions", count: Number(wt.totalSessions ?? 0) },
+          { label: "Add to cart", count: Number(wt.addToCartCount ?? 0) },
+          { label: "Checkout", count: Number(wt.checkoutStartCount ?? totalOrdersNum) },
+          { label: "Completed", count: completedOrdersNum },
         ],
       }),
       renderSessionsGauge({
         title: "User sessions",
-        total: "0",
-        subtitle: "live",
+        total: formatNumber(wt.totalSessions ?? 0),
+        subtitle: "7d live",
         isPreview: false,
         segments: [
-          { label: "Mobile", value: 0, color: "#0095ff", dotClass: "blue" },
-          { label: "Desktop", value: 0, color: "#34b300", dotClass: "green" },
-          { label: "Tablet", value: 0, color: "#b3e0ff", dotClass: "sky" },
-          { label: "Agentic", value: 0, color: "#f97316", dotClass: "orange" },
-          { label: "Other", value: 0, color: "#ec4899", dotClass: "pink" },
+          { label: "Mobile", value: Number(wtDev.mobile ?? 0), color: "#0095ff", dotClass: "blue" },
+          { label: "Desktop", value: Number(wtDev.desktop ?? 0), color: "#34b300", dotClass: "green" },
+          { label: "Tablet", value: Number(wtDev.tablet ?? 0), color: "#b3e0ff", dotClass: "sky" },
+          { label: "Agentic", value: Number(wtDev.agentic ?? 0), color: "#f97316", dotClass: "orange" },
+          { label: "Other", value: Number(wtDev.other ?? 0), color: "#ec4899", dotClass: "pink" },
         ],
       }),
       renderChannelBars({
-        title: "Sales by channel",
+        title: "Traffic & sales by channel",
         isPreview: false,
         channels: [
-          { key: "google", badge: "G", label: "Google", value: 0 },
-          { key: "instagram", badge: "IG", label: "Instagram", value: 0 },
-          { key: "shop", badge: "S", label: "Online Store", value: totalOrdersNum },
-          { key: "tiktok", badge: "TT", label: "TikTok", value: 0 },
-          { key: "direct", badge: "D", label: "Direct", value: 0 },
+          { key: "google", badge: "G", label: "Google", value: Number(wtCh.google ?? 0) },
+          { key: "instagram", badge: "IG", label: "Instagram", value: Number(wtCh.instagram ?? 0) },
+          { key: "shop", badge: "S", label: "Online Store", value: Number(wtCh.shop ?? 0) + totalOrdersNum },
+          { key: "tiktok", badge: "TT", label: "TikTok", value: Number(wtCh.tiktok ?? 0) },
+          { key: "direct", badge: "D", label: "Direct", value: Number(wtCh.direct ?? 0) },
         ],
       })
     );
@@ -653,11 +665,7 @@ import {
       renderLocationBars({
         title: "Top visitor locations",
         isPreview: false,
-        locations: [
-          { country: "United States", flag: "🇺🇸", label: "US", value: 0 },
-          { country: "Canada", flag: "🇨🇦", label: "CA", value: 0 },
-          { country: "United Kingdom", flag: "🇬🇧", label: "UK", value: 0 },
-        ],
+        locations: wtLocs,
       }),
       renderHorizontalProductBars({
         title: "Total sales by product",

@@ -481,6 +481,7 @@ export function buildAnalyticsSummary({
   customers = [],
   checkoutSessions = [],
   marketingSnapshots = [],
+  trafficEvents = [],
   paymentConfigured = false,
   analyticsProvider = "",
   analyticsConfigured = false,
@@ -514,6 +515,10 @@ export function buildAnalyticsSummary({
     : null;
 
   const marketing = buildUnifiedMarketingSummary({ snapshots: marketingSnapshots });
+  const websiteTraffic = buildWebsiteTrafficSummary(trafficEvents, {
+    analyticsProvider,
+    analyticsConfigured,
+  });
 
   return {
     salesTrends: buildSalesTrends(orders, { paymentConfigured }),
@@ -536,30 +541,70 @@ export function buildAnalyticsSummary({
       combined: marketing.combined,
       reason: marketing.hasData ? null : "Connect Meta Ads or TikTok Ads and sync campaigns to view attribution.",
     },
-    websiteTraffic: analyticsConfigured
-      ? {
-          status: "configured",
-          provider: analyticsProvider || "custom",
-          note: "Analytics provider configured; connect server-side reporting token to pull traffic rows.",
-        }
-      : {
-          status: "unavailable",
-          provider: null,
-          reason: "No website traffic analytics provider is connected. COKITOMI never fabricates visitor counts.",
-          recommendedIntegrations: [
-            {
-              name: "Cloudflare Web Analytics / GraphQL API",
-              privacy: "Privacy-first, cookie-free, ideal for GitHub Pages + Cloudflare proxy",
-            },
-            {
-              name: "Google Analytics 4 Data API",
-              privacy: "Requires GA4 Property ID + Google service account credentials",
-            },
-            {
-              name: "Plausible Analytics API",
-              privacy: "Lightweight cookie-free traffic & referral source reporting",
-            },
-          ],
-        },
+    websiteTraffic,
+  };
+}
+
+export function buildWebsiteTrafficSummary(trafficEvents = [], { analyticsProvider = "", analyticsConfigured = false } = {}) {
+  const events = Array.isArray(trafficEvents) ? trafficEvents : [];
+  const sessions = new Set();
+  const sessionDevice = new Map();
+  const sessionChannel = new Map();
+  const sessionCountry = new Map();
+  let pageViews = 0;
+  let addToCartCount = 0;
+  let checkoutStartCount = 0;
+
+  for (const ev of events) {
+    const sid = String(ev.session_id || "").trim();
+    if (sid) {
+      sessions.add(sid);
+      if (!sessionDevice.has(sid)) sessionDevice.set(sid, String(ev.device_type || "other").toLowerCase());
+      if (!sessionChannel.has(sid)) sessionChannel.set(sid, String(ev.channel || "direct").toLowerCase());
+      if (!sessionCountry.has(sid) && ev.country && ev.country !== "Unknown") {
+        sessionCountry.set(sid, String(ev.country));
+      }
+    }
+    if (ev.event_type === "page_view") pageViews += 1;
+    else if (ev.event_type === "add_to_bag") addToCartCount += 1;
+    else if (ev.event_type === "checkout_start") checkoutStartCount += 1;
+  }
+
+  const byDevice = { mobile: 0, desktop: 0, tablet: 0, agentic: 0, other: 0 };
+  for (const dev of sessionDevice.values()) {
+    if (Object.hasOwn(byDevice, dev)) byDevice[dev] += 1;
+    else byDevice.other += 1;
+  }
+
+  const byChannel = { google: 0, instagram: 0, tiktok: 0, direct: 0, shop: 0 };
+  for (const ch of sessionChannel.values()) {
+    if (ch.includes("google")) byChannel.google += 1;
+    else if (ch.includes("instagram") || ch.includes("ig")) byChannel.instagram += 1;
+    else if (ch.includes("tiktok")) byChannel.tiktok += 1;
+    else if (ch.includes("shop") || ch.includes("store")) byChannel.shop += 1;
+    else byChannel.direct += 1;
+  }
+
+  const locMap = new Map();
+  for (const c of sessionCountry.values()) {
+    locMap.set(c, (locMap.get(c) || 0) + 1);
+  }
+  const topLocations = [...locMap.entries()]
+    .map(([country, count]) => ({ country, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  const hasEvents = events.length > 0;
+  return {
+    status: hasEvents ? "available" : (analyticsConfigured ? "configured" : "unavailable"),
+    provider: hasEvents ? "cokitomi_first_party" : (analyticsConfigured ? (analyticsProvider || "custom") : null),
+    totalSessions: sessions.size,
+    pageViews,
+    addToCartCount,
+    checkoutStartCount,
+    byDevice,
+    byChannel,
+    topLocations,
+    reason: hasEvents || analyticsConfigured ? null : "Awaiting first live storefront visitor event.",
   };
 }
