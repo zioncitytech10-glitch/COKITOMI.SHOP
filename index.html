@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="description" content="Thoughtful teddy bear gifts for birthdays, milestones, anniversaries, and every moment in between.">
   <meta name="theme-color" content="#fff8f5">
@@ -126,6 +127,18 @@
       </article>
 
       <div class="all-collections-grid" id="allCollectionsGrid"></div>
+
+      <div class="home-catalogue-block" id="homeCatalogueBlock">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">LIVE STOREFRONT CATALOGUE</p>
+            <h2>Explore gifts <em>by collection.</em></h2>
+          </div>
+          <span class="catalogue-count-pill" id="homeCollectionCount">Loading catalogue…</span>
+        </div>
+        <div class="home-collection-tabs" id="homeCollectionFilterBar" role="tablist" aria-label="Filter storefront products by collection"></div>
+        <div class="product-grid" id="homeCollectionProducts"></div>
+      </div>
     </section>
 
     <!-- Customer Benefit Points ("COKITOMI Hug Points") -->

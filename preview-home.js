@@ -147,7 +147,7 @@
 
   function initCollectionsNavigator() {
     const collections = window.COKITOMI_COLLECTIONS || [];
-    const products = window.COKITOMI_PRODUCTS || [];
+    let products = window.COKITOMI_PRODUCTS || [];
     const pillsHost = document.getElementById("collectionNavPills");
     const spotlightImg = document.getElementById("spotlightImage");
     const spotlightBadge = document.getElementById("spotlightBadge");
@@ -159,13 +159,17 @@
     if (!collections.length || !pillsHost || !gridHost) return;
 
     let selectedId = collections[0].id;
-    const resolveImage = (col) => COLLECTION_IMAGES[col.id] || col.image;
+    const resolveImage = (col) => {
+      const match = products.find((p) => (p.collections || []).includes(col.id) && p.image);
+      return match ? match.image : (COLLECTION_IMAGES[col.id] || col.image);
+    };
 
     function selectCollection(id) {
       const col = collections.find((c) => c.id === id) || collections[0];
       selectedId = col.id;
       const count = products.filter((p) => (p.collections || []).includes(col.id)).length;
 
+      spotlightImg.referrerPolicy = "no-referrer";
       spotlightImg.src = resolveImage(col);
       spotlightImg.alt = col.name;
       spotlightBadge.textContent = "Curated Collection";
@@ -205,6 +209,7 @@
       imgWrap.className = "collection-image";
       imgWrap.href = `shop.html?collection=${encodeURIComponent(col.id)}`;
       const img = document.createElement("img");
+      img.referrerPolicy = "no-referrer";
       img.src = resolveImage(col);
       img.alt = col.name;
       img.loading = "lazy";
@@ -235,6 +240,22 @@
     });
 
     selectCollection(selectedId);
+
+    window.addEventListener("cokitomi:products-updated", (event) => {
+      if (Array.isArray(event?.detail?.products)) {
+        products = event.detail.products;
+        gridHost.querySelectorAll(".collection-card").forEach((card) => {
+          const cid = card.dataset.collectionId;
+          const colObj = collections.find((c) => c.id === cid);
+          const cnt = products.filter((p) => (p.collections || []).includes(cid)).length;
+          const eyebrow = card.querySelector(".eyebrow");
+          if (eyebrow) eyebrow.textContent = cnt ? `${cnt} item${cnt === 1 ? "" : "s"}` : "Collection";
+          const img = card.querySelector(".collection-image img");
+          if (img && colObj) img.src = resolveImage(colObj);
+        });
+        selectCollection(selectedId);
+      }
+    });
 
     // Open collections smoothly when scrolling down into view; close when scrolling back up above it
     const showcase = document.getElementById("collectionsNavigator");

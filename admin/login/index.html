@@ -4,60 +4,404 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+
   <title>COKITOMI Admin</title>
-  <link rel="stylesheet" href="../../admin.css?v=20261207-ui6">
+
+  <link rel="stylesheet" href="../../admin.css?v=20261219-ui7">
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../../supabase-config.js"></script>
-  <script src="../../admin.js?v=20261207-ui6" type="module"></script>
+  <script src="../../admin.js?v=20261219-ui7" type="module"></script>
 </head>
+
 <body>
+
   <main class="auth-shell" id="authView">
     <section class="auth-card" aria-labelledby="loginTitle">
-      <a class="brand" href="../../index.html">COKITOMI<span>ADMIN</span></a>
+
+      <a class="brand" href="../../index.html">
+        COKITOMI<span>ADMIN</span>
+      </a>
+
       <p class="eyebrow">PRIVATE BUSINESS DASHBOARD</p>
+
       <h1 id="loginTitle">Sign in</h1>
-      <p class="muted">Use your Supabase account. Administrator access is checked by the COKITOMI server.</p>
+
+      <p class="muted">
+        Use your Supabase account. Administrator access is checked by the COKITOMI server.
+      </p>
+
       <form id="loginForm">
+
         <label for="email">Email address</label>
-        <input id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          placeholder="you@example.com"
+          required
+        >
+
         <label for="password">Password</label>
         <div class="password-field">
-          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
-          <button class="password-toggle" type="button" id="togglePassword" aria-controls="password" aria-label="Show password" aria-pressed="false">Show</button>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Enter your password"
+            required
+          >
+          <button
+            class="password-toggle"
+            type="button"
+            id="togglePassword"
+            aria-controls="password"
+            aria-label="Show password"
+            aria-pressed="false"
+          >
+            Show
+          </button>
         </div>
-        <button class="primary-button" type="submit" id="loginButton">Sign in securely</button>
+
+        <button
+          class="primary-button"
+          type="submit"
+          id="loginButton"
+        >
+          Sign in securely
+        </button>
+
       </form>
-      <p class="notice" id="authMessage" role="status" aria-live="polite"></p>
+
+      <p
+        class="notice"
+        id="authMessage"
+        role="status"
+        aria-live="polite"
+      ></p>
+
       <div class="auth-foot">
         <span>Protected by COKITOMI Security Engine</span>
         <a href="../../index.html">← Storefront</a>
       </div>
+
     </section>
   </main>
 
+
   <div class="dashboard-shell" id="dashboardView" hidden>
-    <aside class="sidebar" aria-label="Admin navigation">
-      <a class="brand" href="../../admin.html">COKITOMI<span>ADMIN</span></a>
-      <p class="nav-heading">BUSINESS</p>
-      <nav class="nav-list">
-        <button class="nav-item active" type="button" data-view="overview" aria-current="page">Overview</button>
-        <button class="nav-item" type="button" data-view="products">Products</button>
-        <button class="nav-item" type="button" data-view="orders">Orders</button>
-        <button class="nav-item" type="button" data-view="customers">Customers</button>
-        <button class="nav-item" type="button" data-view="supplier">Supplier research</button>
-        <button class="nav-item" type="button" data-view="security">Security &amp; Discounts</button>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <!-- DARK OBSIDIAN SIDEBAR (Shopify-inspired multi-level navigation) -->
+    <aside class="sidebar" id="adminSidebar" aria-label="Admin navigation">
+
+      <div class="sidebar-brand-row">
+        <a class="brand brand-dark" href="#/overview">
+          <span class="brand-logo-mark" aria-hidden="true">C</span>
+          <span class="brand-wordmark">COKITOMI</span>
+        </a>
+        <button
+          class="sidebar-desktop-toggle"
+          type="button"
+          id="sidebarDesktopToggle"
+          aria-label="Collapse or expand sidebar"
+          aria-pressed="false"
+          title="Collapse sidebar"
+        >
+          ⇆
+        </button>
+        <button
+          class="sidebar-collapse-btn"
+          type="button"
+          id="sidebarMobileClose"
+          aria-label="Close navigation"
+        >
+          ✕
+        </button>
+      </div>
+
+      <!-- Command Palette Search Trigger -->
+      <button
+        class="sidebar-search-trigger"
+        type="button"
+        id="openCommandPalette"
+        aria-label="Search admin pages and actions (Ctrl+K or Command+K)"
+      >
+        <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span class="sidebar-search-text">Search</span>
+        <kbd class="kbd-hint">⌘K</kbd>
+      </button>
+
+      <nav class="nav-scroll">
+        <p class="nav-heading">OPERATIONS</p>
+        <ul class="nav-list">
+          <li>
+            <button class="nav-item active" type="button" data-route="#/overview" data-view="overview" aria-current="page">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3 9.5L10 3.5L17 9.5V16.5C17 17.05 16.55 17.5 16 17.5H4C3.45 17.5 3 17.05 3 16.5V9.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M7.5 17.5V11.5H12.5V17.5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+              </svg>
+              <span>Home</span>
+            </button>
+          </li>
+
+          <li>
+            <button class="nav-item" type="button" data-route="#/orders" data-view="orders">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4 5.5H16L17 15.5C17 16.3 16.3 17 15.5 17H4.5C3.7 17 3 16.3 3 15.5L4 5.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M7 5.5V4.5C7 3.4 7.9 2.5 9 2.5H11C12.1 2.5 13 3.4 13 4.5V5.5" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+              <span>Orders</span>
+              <span class="nav-badge" id="ordersNavBadge" hidden>0</span>
+            </button>
+          </li>
+
+          <!-- Products with expandable sub-navigation -->
+          <li class="nav-group" data-group="products">
+            <button class="nav-item" type="button" data-route="#/products" data-view="products">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10.5 3H5.5C4.12 3 3 4.12 3 5.5V10.5L9.8 17.3C10.58 18.08 11.85 18.08 12.63 17.3L17.3 12.63C18.08 11.85 18.08 10.58 17.3 9.8L10.5 3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <circle cx="6.8" cy="6.8" r="1.1" fill="currentColor"/>
+              </svg>
+              <span>Products</span>
+            </button>
+            <ul class="sub-nav-list">
+              <li><button class="sub-nav-item" type="button" data-route="#/products">All Products</button></li>
+              <li><button class="sub-nav-item" type="button" data-route="#/products/inventory">Inventory</button></li>
+              <li><button class="sub-nav-item" type="button" data-route="#/products/collections">Collections</button></li>
+            </ul>
+          </li>
+
+          <li>
+            <button class="nav-item" type="button" data-route="#/customers" data-view="customers">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="7" r="3.2" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M4 17C4.8 13.9 7.1 12.2 10 12.2C12.9 12.2 15.2 13.9 16 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+              <span>Customers</span>
+            </button>
+          </li>
+
+          <li>
+            <button class="nav-item" type="button" data-route="#/supplier" data-view="supplier">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3 6.5L10 3L17 6.5V13.5L10 17L3 13.5V6.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M3 6.5L10 10L17 6.5M10 10V17" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              </svg>
+              <span>Suppliers</span>
+            </button>
+          </li>
+        </ul>
+
+        <p class="nav-heading">GROWTH &amp; FINANCE</p>
+        <ul class="nav-list">
+          <!-- Analytics with expandable sub-navigation -->
+          <li class="nav-group" data-group="analytics">
+            <button class="nav-item" type="button" data-route="#/analytics" data-view="analytics">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4 16V11M8.5 16V6M13 16V9M17 16V4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <span>Analytics</span>
+            </button>
+            <ul class="sub-nav-list">
+              <li><button class="sub-nav-item" type="button" data-route="#/analytics">Overview</button></li>
+              <li><button class="sub-nav-item" type="button" data-route="#/analytics/funnel">Conversion Funnel</button></li>
+              <li><button class="sub-nav-item" type="button" data-route="#/analytics/channels">Traffic &amp; Channels</button></li>
+              <li><button class="sub-nav-item" type="button" data-route="#/analytics/reports">Reports</button></li>
+            </ul>
+          </li>
+
+          <li>
+            <button class="nav-item" type="button" data-route="#/marketing" data-view="marketing">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4 11V8.5L15.5 4.5V15L4 11Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M7 12.2L8.2 16.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+              <span>Marketing</span>
+            </button>
+          </li>
+
+          <li>
+            <button class="nav-item" type="button" data-route="#/discounts" data-view="discounts">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="7.2" cy="7.2" r="1.5" stroke="currentColor" stroke-width="1.5"/>
+                <circle cx="12.8" cy="12.8" r="1.5" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M13.8 6.2L6.2 13.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                <rect x="3" y="3" width="14" height="14" rx="4" stroke="currentColor" stroke-width="1.5"/>
+              </svg>
+              <span>Discounts &amp; Promos</span>
+            </button>
+          </li>
+
+          <li>
+            <button class="nav-item" type="button" data-route="#/finance" data-view="finance">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="3" y="4.5" width="14" height="11" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M3 8.5H17" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+              <span>Finance</span>
+            </button>
+          </li>
+        </ul>
+
+        <p class="nav-heading">SALES CHANNELS</p>
+        <ul class="nav-list">
+          <li>
+            <a class="nav-item nav-item-link" href="../../index.html" target="_blank" rel="noopener noreferrer">
+              <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M3.5 7.5L5 3.5H15L16.5 7.5C16.5 8.8 15.4 9.8 14.1 9.8C13.2 9.8 12.4 9.3 12 8.6C11.6 9.3 10.8 9.8 10 9.8C9.2 9.8 8.4 9.3 8 8.6C7.6 9.3 6.8 9.8 5.9 9.8C4.6 9.8 3.5 8.8 3.5 7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+                <path d="M4.5 9.8V16.5H15.5V9.8" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              </svg>
+              <span>Online Store</span>
+              <span class="nav-ext" aria-hidden="true">↗</span>
+            </a>
+          </li>
+        </ul>
       </nav>
-      <p class="sidebar-foot">Private admin area</p>
+
+      <div class="sidebar-bottom">
+        <button class="nav-item" type="button" data-route="#/security" data-view="security">
+          <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M10 3.2V5M10 15V16.8M3.2 10H5M15 10H16.8M5.2 5.2L6.5 6.5M13.5 13.5L14.8 14.8M14.8 5.2L13.5 6.5M6.5 13.5L5.2 14.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span>Settings &amp; Security</span>
+        </button>
+      </div>
+
     </aside>
-    <section class="main-panel">
-      <header class="topbar">
-        <div><p class="eyebrow">COKITOMI.SHOP</p><h1>Business overview</h1></div>
-        <div class="account-tools"><span id="adminEmail"></span><button class="quiet-button" type="button" id="logoutButton">Log out</button></div>
-      </header>
-      <main class="content" id="overviewContent" aria-live="polite"><p class="muted">Loading verified dashboard data…</p></main>
-      <p class="page-foot">Dashboard figures come from Supabase. Revenue is unavailable until verified payment processing is configured.</p>
-    </section>
+
+
+    <!-- SHOPIFY ADMIN DASHBOARD CANVAS + OPTIONAL SIDEKICK DRAWER -->
+    <div class="workspace-frame">
+      <section class="main-panel">
+
+        <header class="topbar">
+          <div class="topbar-left">
+            <button
+              class="mobile-menu-btn"
+              type="button"
+              id="sidebarMobileOpen"
+              aria-label="Open navigation"
+            >
+              ☰
+            </button>
+
+            <button
+              class="history-back-btn"
+              type="button"
+              id="historyBackBtn"
+              aria-label="Go back"
+              title="Back"
+            >
+              ‹
+            </button>
+
+            <div class="breadcrumb-stack">
+              <nav class="breadcrumb-trail" id="breadcrumbTrail" aria-label="Breadcrumb">
+                <span>COKITOMI</span>
+              </nav>
+              <h1 id="pageTitle">Home</h1>
+            </div>
+          </div>
+
+          <div class="account-tools">
+            <span class="env-pill" title="Connected to cokitomi-api.onrender.com">Live API</span>
+
+            <button
+              class="sidekick-trigger-btn"
+              type="button"
+              id="toggleSidekick"
+              aria-expanded="false"
+              aria-controls="sidekickDrawer"
+            >
+              <span class="sidekick-spark" aria-hidden="true">✦</span>
+              <span>Sidekick</span>
+            </button>
+
+            <span class="admin-email-pill" id="adminEmail"></span>
+
+            <button
+              class="quiet-button"
+              type="button"
+              id="logoutButton"
+            >
+              Log out
+            </button>
+          </div>
+        </header>
+
+        <main
+          class="content"
+          id="overviewContent"
+          aria-live="polite"
+        >
+          <p class="muted">
+            Loading verified dashboard data…
+          </p>
+        </main>
+
+        <p class="page-foot">
+          Dashboard figures come from Supabase &amp; COKITOMI Server.
+          Unpaid orders are excluded from verified revenue.
+        </p>
+
+      </section>
+
+      <!-- CREATIVE SLIDE-OVER SIDEKICK PANEL (Inspired by Reference Image 1) -->
+      <aside class="sidekick-drawer" id="sidekickDrawer" aria-label="COKITOMI Sidekick Assistant" hidden>
+        <div class="sidekick-header">
+          <div class="sidekick-title-row">
+            <span class="sidekick-spark" aria-hidden="true">✦</span>
+            <strong>COKITOMI Sidekick</strong>
+          </div>
+          <button class="sidekick-close" type="button" id="closeSidekick" aria-label="Close Sidekick">✕</button>
+        </div>
+
+        <div class="sidekick-hero-card">
+          <span class="sidekick-hero-eyebrow">STORE PULSE</span>
+          <h3>Actionable Operations</h3>
+          <p>Live store checklist &amp; instant navigation across your catalogue, orders, and margins.</p>
+        </div>
+
+        <div class="sidekick-body" id="sidekickBody">
+          <p class="muted">Analyzing store state…</p>
+        </div>
+      </aside>
+    </div>
+
   </div>
+
+  <!-- COMMAND PALETTE MODAL (⌘K / Ctrl+K) -->
+  <div class="cmdk-backdrop" id="cmdkBackdrop" hidden>
+    <div class="cmdk-dialog" role="dialog" aria-modal="true" aria-labelledby="cmdkInputLabel">
+      <div class="cmdk-input-row">
+        <svg class="nav-svg" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <label class="sr-only" id="cmdkInputLabel" for="cmdkInput">Search pages and actions</label>
+        <input
+          id="cmdkInput"
+          class="cmdk-input"
+          type="search"
+          placeholder="Jump to Orders, Inventory, Funnel, Finance, or type an action…"
+          autocomplete="off"
+        >
+        <kbd class="kbd-hint">ESC</kbd>
+      </div>
+      <ul class="cmdk-results" id="cmdkResults" role="listbox"></ul>
+    </div>
+  </div>
+
 </body>
 </html>

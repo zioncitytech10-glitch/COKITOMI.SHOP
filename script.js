@@ -21,10 +21,12 @@
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
+  const FALLBACK_IMAGE = "assets/story/frame-001.jpg";
+  let supabaseSyncDone = false;
   const safeCatalogueImage = value => {
-    if (typeof value !== "string") return "";
+    if (typeof value !== "string") return FALLBACK_IMAGE;
     const image = value.trim();
-    return /^(https:\/\/|http:\/\/|assets\/|\/)/i.test(image) && !image.startsWith("//") ? image : "";
+    return /^(https:\/\/|http:\/\/|assets\/|\/)/i.test(image) && !image.startsWith("//") ? image : FALLBACK_IMAGE;
   };
   const getProduct = id => products.find(product => product.id === Number(id));
   const productUrl = id => {
@@ -125,19 +127,37 @@
       .join("");
   }
 
+  function cleanStorefrontCopy(text) {
+    return String(text || "")
+      .replace(/\[xlmodel\]-\[[^\]]*\]-\[\d+\]/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function productCard(product) {
     const name = escapeHtml(product.name);
-    const image = escapeHtml(product.image);
+    const image = escapeHtml(safeCatalogueImage(product.image));
     const url = escapeHtml(productUrl(product.id));
+    const rawDesc = cleanStorefrontCopy(product.description);
+    const shortDesc = rawDesc.length > 105 ? `${rawDesc.slice(0, 102).trimEnd()}…` : rawDesc;
+    const colObj = collections.find(c => (product.collections || []).includes(c.id));
+    const colLabel = colObj ? escapeHtml(colObj.name) : "COKITOMI";
+    const qty = product.stockQuantity;
+    const stockBadge = qty === 0
+      ? `<span class="product-stock-pill is-out">Out of stock</span>`
+      : qty !== null && qty !== undefined && Number(qty) <= 10
+        ? `<span class="product-stock-pill is-low">Only ${Number(qty)} left</span>`
+        : `<span class="product-stock-pill is-in">In stock · Ready to ship</span>`;
     return `<article class="product-card">
       <a class="product-image" href="${url}" aria-label="View ${name}">
-        <img src="${image}" alt="${name}" loading="lazy">
+        <img src="${image}" alt="${name}" loading="lazy" referrerpolicy="no-referrer">
         <span class="product-badges">${productBadges(product)}</span>
       </a>
       <div class="product-info">
+        <span class="product-collection-tag">${colLabel}</span>
         <h3><a href="${url}">${name}</a></h3>
-        <p>${escapeHtml(product.description)}</p>
-        <span class="demo-availability">${product.catalogueSource === "supabase" ? "Verified storefront listing · PriceGuard protected" : "Curated gift listing · PriceGuard verified at checkout"}</span>
+        <p>${escapeHtml(shortDesc)}</p>
+        ${stockBadge}
         <span class="price">${money(product.price)}</span>
         <div class="product-actions">
           <a class="button button-light view-product" href="${url}">View Product</a>
@@ -153,11 +173,11 @@
       ? `${matching.length} product${matching.length === 1 ? "" : "s"}`
       : "Coming soon";
     const colName = escapeHtml(collection.name);
-    const colImage = escapeHtml(safeCatalogueImage(collection.image));
+    const colImage = escapeHtml(safeCatalogueImage(matching[0]?.image || collection.image));
     const colDesc = escapeHtml(collection.description);
     return `<article class="collection-card">
       <a class="collection-image" href="shop.html?collection=${encodeURIComponent(collection.id)}" aria-label="Browse ${colName}">
-        <img src="${colImage}" alt="${colName}" loading="lazy">
+        <img src="${colImage}" alt="${colName}" loading="lazy" referrerpolicy="no-referrer">
       </a>
       <div class="collection-card-copy">
         <p class="eyebrow">${countLabel}</p>
@@ -178,10 +198,18 @@
   function initHome() {
     const featured = document.getElementById("featuredProducts");
     if (featured) {
-      const featuredList = products
-        .filter(product => product.isBestseller || product.isNew)
-        .concat(products.filter(product => !product.isBestseller && !product.isNew))
-        .slice(0, 4);
+      const seenCollections = new Set();
+      const diverse = [];
+      for (const p of products) {
+        const c = p.collections?.[0] || "other";
+        if (!seenCollections.has(c)) {
+          seenCollections.add(c);
+          diverse.push(p);
+        }
+      }
+      const featuredList = diverse
+        .concat(products.filter(p => !diverse.includes(p)))
+        .slice(0, 8);
       renderProducts("featuredProducts", featuredList);
       const featuredSection = featured.closest(".section");
       if (featuredSection) featuredSection.hidden = featuredList.length === 0;
@@ -195,6 +223,45 @@
     }
     const featuredCollections = document.getElementById("featuredCollections");
     if (featuredCollections) featuredCollections.innerHTML = collections.slice(0, 4).map(collectionCard).join("");
+
+    // Live interactive collection showcase on the main store page (all 100 products)
+    const homeFilterBar = document.getElementById("homeCollectionFilterBar");
+    const homeCount = document.getElementById("homeCollectionCount");
+    const homeGrid = document.getElementById("homeCollectionProducts");
+    if (homeFilterBar && homeGrid) {
+      let activeCol = "all";
+      const renderHomeCollection = (colId) => {
+        activeCol = colId;
+        const filtered = colId === "all"
+          ? products
+          : products.filter(p => (p.collections || []).includes(colId));
+        if (homeCount) {
+          homeCount.textContent = `${filtered.length} product${filtered.length === 1 ? "" : "s"}`;
+        }
+        renderProducts("homeCollectionProducts", filtered);
+        homeFilterBar.querySelectorAll(".home-col-tab").forEach(btn => {
+          const isSel = btn.dataset.collectionId === colId;
+          btn.classList.toggle("is-active", isSel);
+          btn.setAttribute("aria-selected", String(isSel));
+        });
+      };
+
+      const tabs = [{ id: "all", name: "All Gifts", count: products.length }].concat(
+        collections.map(c => ({
+          id: c.id,
+          name: c.name,
+          count: products.filter(p => (p.collections || []).includes(c.id)).length,
+        }))
+      );
+      homeFilterBar.innerHTML = tabs
+        .map(t => `<button type="button" role="tab" class="home-col-tab${t.id === activeCol ? " is-active" : ""}" data-collection-id="${escapeHtml(t.id)}" aria-selected="${t.id === activeCol}">${escapeHtml(t.name)} <span>(${t.count})</span></button>`)
+        .join("");
+
+      homeFilterBar.querySelectorAll(".home-col-tab").forEach(btn => {
+        btn.addEventListener("click", () => renderHomeCollection(btn.dataset.collectionId));
+      });
+      renderHomeCollection(activeCol);
+    }
   }
 
   function initShop() {
@@ -241,6 +308,10 @@
     const productId = document.body.dataset.productId || new URLSearchParams(window.location.search).get("id");
     const product = getProduct(productId);
     if (!product) {
+      if (!supabaseSyncDone && window.COKITOMI_SUPABASE_PRODUCTS_PROMISE) {
+        target.innerHTML = `<div class="catalogue-empty"><p>Loading gift details…</p></div>`;
+        return;
+      }
       target.innerHTML = `<div class="catalogue-empty"><h2>We couldn’t find that product.</h2><p>This product may have been removed. Browse our available catalogue to find your gift.</p><a class="button button-dark" href="shop.html">Shop all products</a></div>`;
       return;
     }
@@ -257,16 +328,16 @@
     target.innerHTML = `
       <div class="product-detail-layout">
         <div class="detail-gallery">
-          <img class="detail-main-image" id="detailMainImage" src="${escapeHtml(images[0])}" alt="${productName}">
+          <img class="detail-main-image" id="detailMainImage" src="${escapeHtml(images[0])}" alt="${productName}" referrerpolicy="no-referrer">
           <div class="detail-thumbnails" id="detailThumbnails" aria-label="Product image gallery">
-            ${images.map((image, index) => `<button class="detail-thumbnail${index === 0 ? " is-selected" : ""}" type="button" data-detail-image="${index}" aria-label="View image ${index + 1} of ${productName}" aria-pressed="${index === 0}"><img src="${escapeHtml(image)}" alt=""></button>`).join("")}
+            ${images.map((image, index) => `<button class="detail-thumbnail${index === 0 ? " is-selected" : ""}" type="button" data-detail-image="${index}" aria-label="View image ${index + 1} of ${productName}" aria-pressed="${index === 0}"><img src="${escapeHtml(image)}" alt="" referrerpolicy="no-referrer"></button>`).join("")}
           </div>
         </div>
         <div class="detail-copy">
           <p class="eyebrow">${escapeHtml(collection?.name || "COKITOMI")}</p>
           <h1>${productName}</h1>
           <p class="detail-price">${money(product.price)}</p>
-          <p class="detail-description">${escapeHtml(product.detailDescription)}</p>
+          <p class="detail-description">${escapeHtml(cleanStorefrontCopy(product.detailDescription))}</p>
           <p class="detail-availability">${product.catalogueSource === "supabase" ? "Verified storefront listing · Protected by COKITOMI PriceGuard." : "Curated gift listing · Price and stock verified at checkout."}</p>
         <section class="specifications" aria-labelledby="specificationsTitle">
           <h2 id="specificationsTitle">Product details</h2>
@@ -445,12 +516,17 @@
   }
 
   function refreshCatalogueFromSupabase(rows) {
-    if (!applySupabaseProducts(rows)) return;
+    supabaseSyncDone = true;
+    if (!applySupabaseProducts(rows)) {
+      initProductPage();
+      return;
+    }
     initHome();
     initCollections();
     window.COKITOMI_REFRESH_SHOP?.();
     initProductPage();
     renderCart();
+    window.dispatchEvent(new CustomEvent("cokitomi:products-updated", { detail: { products } }));
   }
 
   function addToCart(id, quantity = 1) {
@@ -540,6 +616,14 @@
   }
 
   function bindSharedActions() {
+    document.addEventListener("error", event => {
+      const img = event.target;
+      if (img && img.tagName === "IMG" && !img.dataset.fallbackApplied) {
+        img.dataset.fallbackApplied = "1";
+        img.src = FALLBACK_IMAGE;
+      }
+    }, true);
+
     document.addEventListener("click", event => {
       const add = event.target.closest("[data-add-to-bag]");
       if (add) {

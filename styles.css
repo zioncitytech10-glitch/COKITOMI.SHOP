@@ -211,3 +211,121 @@ body.intro-active{overflow:hidden}
 .intro-skip{position:relative;z-index:2;margin-top:34px;border:1px solid var(--line);background:#ffffffcc;color:var(--ink);border-radius:30px;padding:10px 20px;font-size:11px;letter-spacing:.08em;cursor:pointer;opacity:0;transform:translateY(8px);transition:opacity .45s ease .25s,transform .45s ease .25s,background .2s,border-color .2s}
 .cokitomi-intro.is-assembled .intro-skip{opacity:1;transform:translateY(0)}
 .intro-skip:hover{background:#fff;border-color:var(--rose-dark);color:var(--rose-dark)}
+
+/* Polished Luxury Product Cards & Home Live Collection Showcase */
+.product-card{
+  background:#fff;
+  border:1px solid #f0e6e2;
+  border-radius:14px;
+  overflow:hidden;
+  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease;
+}
+.product-card:hover{
+  transform:translateY(-4px);
+  box-shadow:0 16px 36px rgba(73,58,53,.09);
+  border-color:#e4cfc8;
+}
+.product-image{
+  border-radius:0;
+  height:270px;
+}
+.product-info{
+  padding:16px 16px 18px;
+}
+.product-collection-tag{
+  display:inline-block;
+  font-size:9px;
+  font-weight:700;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--rose-dark);
+  margin-bottom:6px;
+}
+.product-info h3{
+  font:500 18px/1.25 var(--serif);
+  margin:0 0 7px;
+  color:var(--ink);
+}
+.product-info p{
+  font-size:12px;
+  line-height:1.55;
+  color:var(--muted);
+  margin:0 0 10px;
+  min-height:3.1em;
+}
+.product-stock-pill{
+  display:inline-flex;
+  align-items:center;
+  padding:3px 9px;
+  border-radius:999px;
+  font-size:10px;
+  font-weight:600;
+  margin-bottom:10px;
+}
+.product-stock-pill.is-in{background:#ecfdf5;color:#166534}
+.product-stock-pill.is-low{background:#fffbeb;color:#92400e}
+.product-stock-pill.is-out{background:#fef2f2;color:#991b1b}
+.product-info .price{
+  font-size:16px;
+  font-weight:700;
+  color:var(--ink);
+}
+.product-actions .button{
+  border-radius:8px;
+  font-size:11px;
+  font-weight:600;
+}
+.product-actions .button-light{
+  border:1px solid var(--line);
+}
+.product-actions .button-light:hover{
+  border-color:var(--rose-dark);
+  color:var(--rose-dark);
+}
+
+.home-catalogue-block{
+  margin-top:52px;
+  padding-top:42px;
+  border-top:1px solid #efe4df;
+}
+.catalogue-count-pill{
+  display:inline-flex;
+  align-items:center;
+  padding:6px 14px;
+  border-radius:999px;
+  background:#fff;
+  border:1px solid var(--line);
+  font-size:12px;
+  font-weight:600;
+  color:var(--ink);
+}
+.home-collection-tabs{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:22px 0 26px;
+}
+.home-col-tab{
+  padding:8px 14px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:#fff;
+  color:var(--ink);
+  font-size:12px;
+  font-weight:500;
+  cursor:pointer;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease;
+}
+.home-col-tab span{
+  opacity:.65;
+  font-size:11px;
+}
+.home-col-tab:hover{
+  border-color:var(--rose-dark);
+  color:var(--rose-dark);
+}
+.home-col-tab.is-active{
+  background:var(--ink);
+  border-color:var(--ink);
+  color:#fff;
+}

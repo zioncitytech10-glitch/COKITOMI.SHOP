@@ -124,27 +124,178 @@ function createProductForm(api, onSuccess) {
   return details;
 }
 
-export async function renderProductsView(host, api) {
-  host.replaceChildren();
+function renderProductsSubnav(subView, navigate) {
+  const nav = make("div", "subpage-tabs");
+  const tabs = [
+    ["all", "All Products", "#/products"],
+    ["inventory", "Inventory", "#/products/inventory"],
+    ["collections", "Collections", "#/products/collections"],
+    ["suppliers", "Suppliers", "#/supplier"],
+  ];
+  for (const [key, label, route] of tabs) {
+    const btn = make("button", `subpage-tab${subView === key ? " is-active" : ""}`, label);
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      if (typeof navigate === "function") navigate(route);
+    });
+    nav.append(btn);
+  }
+  return nav;
+}
 
-  host.append(
-    make("h2", "section-title", "Storefront products"),
-    make(
-      "p",
-      "section-copy",
-      "Manage your catalogue, product information, storefront visibility and linked supplier research."
-    )
+function renderInventorySubView(host, products, api, refresh) {
+  const wrap = make("section", "viz-card");
+  wrap.append(
+    make("h3", "viz-card-title", "Inventory & Stock Health"),
+    make("p", "section-copy", "Monitor stock thresholds, out-of-stock SKUs, and update unit counts directly.")
   );
 
-  const createPanel = createProductForm(api, () => renderProductsView(host, api));
-  host.append(createPanel);
+  const tableWrap = make("div", "table-wrap");
+  const table = make("table", "admin-table");
+  const thead = make("thead");
+  const hr = make("tr");
+  for (const h of ["Product", "Visibility", "Stock Level", "Status", "Quick Restock"]) {
+    hr.append(make("th", "", h));
+  }
+  thead.append(hr);
+  const tbody = make("tbody");
+
+  for (const p of products) {
+    const tr = make("tr");
+    const qty = p.stock_quantity;
+    const isNull = qty === null || qty === undefined;
+    const numQty = isNull ? 0 : Number(qty);
+    const statusText = isNull ? "Unverified" : numQty === 0 ? "Out of stock" : numQty <= 10 ? "Low stock" : "Healthy";
+    const statusCls = isNull ? "status-badge" : numQty === 0 ? "status-badge status-cancelled" : numQty <= 10 ? "status-badge status-pending" : "status-badge status-paid";
+
+    const nameCell = make("td");
+    nameCell.append(make("strong", "", p.name), make("div", "record-meta", p.slug));
+
+    const visCell = make("td");
+    visCell.append(make("span", `status-badge ${p.is_active ? "status-paid" : ""}`, p.is_active ? "Active" : "Draft"));
+
+    const stockCell = make("td");
+    stockCell.append(make("strong", "", isNull ? "Unverified" : `${numQty} units`));
+
+    const statusCell = make("td");
+    statusCell.append(make("span", statusCls, statusText));
+
+    const actionCell = make("td");
+    const inlineForm = make("form", "inline-stock-form");
+    const input = make("input", "inline-stock-input");
+    input.type = "number";
+    input.min = "0";
+    input.step = "1";
+    input.value = isNull ? "" : String(numQty);
+    input.placeholder = "Qty";
+    input.setAttribute("aria-label", `Stock for ${p.name}`);
+    const saveBtn = make("button", "quiet-button", "Update");
+    saveBtn.type = "submit";
+    inlineForm.append(input, saveBtn);
+
+    inlineForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving…";
+      try {
+        const val = input.value.trim();
+        await api(`/api/admin/products/${encodeURIComponent(p.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ stock_quantity: val === "" ? null : Number(val) }),
+        });
+        await refresh();
+      } catch (err) {
+        saveBtn.textContent = "Retry";
+        saveBtn.disabled = false;
+        window.alert(err.message);
+      }
+    });
+    actionCell.append(inlineForm);
+
+    tr.append(nameCell, visCell, stockCell, statusCell, actionCell);
+    tbody.append(tr);
+  }
+
+  table.append(thead, tbody);
+  tableWrap.append(table);
+  wrap.append(tableWrap);
+  host.append(wrap);
+}
+
+function renderCollectionsSubView(host, products, navigate) {
+  const map = new Map();
+  for (const p of products) {
+    const cols = Array.isArray(p.collection_ids) && p.collection_ids.length ? p.collection_ids : ["uncategorized"];
+    for (const c of cols) {
+      if (!map.has(c)) map.set(c, []);
+      map.get(c).push(p);
+    }
+  }
+
+  const grid = make("div", "collections-grid");
+  for (const [colId, items] of map.entries()) {
+    const card = make("article", "viz-card collection-card");
+    const activeCnt = items.filter((i) => i.is_active).length;
+    card.append(
+      make("div", "collection-card-head", ""),
+      make("p", "section-copy", `${items.length} product(s) · ${activeCnt} active on storefront`)
+    );
+    card.firstElementChild.append(
+      make("h3", "viz-card-title", colId === "uncategorized" ? "Uncategorized" : colId),
+      make("span", "status-badge status-paid", `${items.length} SKUs`)
+    );
+
+    const previewList = make("ul", "collection-sku-list");
+    items.slice(0, 4).forEach((item) => {
+      previewList.append(make("li", "", `${item.name} — ${formatPrice(item.price, item.currency)}`));
+    });
+    if (items.length > 4) {
+      previewList.append(make("li", "muted", `+${items.length - 4} more`));
+    }
+    card.append(previewList);
+
+    const openBtn = make("button", "quiet-button", "Manage in All Products →");
+    openBtn.type = "button";
+    openBtn.addEventListener("click", () => {
+      if (typeof navigate === "function") navigate("#/products");
+    });
+    card.append(openBtn);
+    grid.append(card);
+  }
+  host.append(grid);
+}
+
+export async function renderProductsView(host, api, options = {}) {
+  const subView = options.subView || "all";
+  const navigate = options.navigate || null;
+  host.replaceChildren();
+
+  const titles = {
+    all: ["Storefront products", "Manage your catalogue, product information, storefront visibility and linked supplier research."],
+    inventory: ["Inventory management", "Track stock thresholds, low-stock warnings, and update SKU quantities."],
+    collections: ["Product collections", "Browse how your COKITOMI products are grouped across storefront collections."],
+  };
+  const [titleText, copyText] = titles[subView] || titles.all;
+
+  host.append(
+    renderProductsSubnav(subView, navigate),
+    make("h2", "section-title", titleText),
+    make("p", "section-copy", copyText)
+  );
+
+  if (subView === "all") {
+    const createPanel = createProductForm(api, () => renderProductsView(host, api, options));
+    host.append(createPanel);
+  }
 
   const search = make("input", "admin-product-search");
   search.type = "search";
   search.placeholder = "Search products by name or slug…";
   search.setAttribute("aria-label", "Search products");
 
-  host.append(search);
+  if (subView === "all") {
+    host.append(search);
+  }
 
   const notice = make("p", "admin-notice", "Loading products…");
   host.append(notice);
@@ -157,6 +308,16 @@ export async function renderProductsView(host, api) {
 
     if (!products.length) {
       host.append(make("p", "muted", "No products found. Use Add a new product to get started."));
+      return;
+    }
+
+    if (subView === "inventory") {
+      renderInventorySubView(host, products, api, () => renderProductsView(host, api, options));
+      return;
+    }
+
+    if (subView === "collections") {
+      renderCollectionsSubView(host, products, navigate);
       return;
     }
 
@@ -262,7 +423,7 @@ function renderProduct(product, api, refresh) {
     make(
       "p",
       "record-meta",
-      `Product ID ${product.id} · Slug ${product.slug} · Supplier ${shown(product.supplier || product.supplier_research?.supplier_data?.supplier)} (${shown(product.supplier_research?.cj_product_id || product.supplier_product_id)})`
+      `Product ID ${product.id} · Slug ${product.slug} · Supplier ${shown(product.supplier || product.supplier_research?.supplier_data?.supplier || "AliExpress")} (${shown(product.supplier_research?.supplier_product_id || product.supplier_research?.cj_product_id || product.supplier_product_id)})`
     )
   );
 
@@ -328,7 +489,7 @@ function renderProduct(product, api, refresh) {
           make(
             "p",
             "record-meta",
-            `${shown(variant.name)} · CJ variant ${shown(variant.id)} · ${
+            `${shown(variant.name)} · Variant ${shown(variant.id)} · ${
               variant.price === null
                 ? "Price unavailable / unverified"
                 : formatPrice(variant.price)
