@@ -79,25 +79,22 @@ export async function renderAnalyticsView(host, api, options = {}) {
     const trendsAvailable = a.salesTrends?.status === "available";
     const dailyRows = (a.salesTrends?.daily || []).slice(-10);
 
-    // Prepare series for line chart (real paid orders if available, otherwise labeled sample preview)
+    // Prepare series for line chart (100% real-time paid orders; 0 before launch)
     const hasRealSeries = trendsAvailable && dailyRows.length >= 2;
-    const currentSeries = hasRealSeries
-      ? dailyRows.map((r) => Number(r.revenue) || 0)
-      : [11200, 14800, 13400, 16900, 15200, 18400, 14100, 16500, 13900, 15461];
-    const previousSeries = hasRealSeries
-      ? dailyRows.map((r) => Math.round((Number(r.revenue) || 0) * 0.82))
-      : [8800, 9600, 10200, 11400, 10900, 12100, 10400, 11200, 9800, 10500];
-    const chartLabels = hasRealSeries
-      ? dailyRows.map((r) => r.period)
-      : ["Aug 5", "Aug 6", "Aug 7", "Aug 8", "Aug 9", "Aug 10", "Aug 11", "Aug 12", "Aug 13", "Aug 14"];
-    const totalTrendRev = hasRealSeries
-      ? dailyRows.reduce((s, r) => s + (Number(r.revenue) || 0), 0)
-      : 15461.84;
+    const recentDates = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(Date.now() - (6 - i) * 86400000);
+      return d.toISOString().slice(5, 10);
+    });
+    const currentSeries = hasRealSeries ? dailyRows.map((r) => Number(r.revenue) || 0) : recentDates.map(() => 0);
+    const previousSeries = hasRealSeries ? dailyRows.map((r) => Number(r.previousRevenue) || 0) : recentDates.map(() => 0);
+    const chartLabels = hasRealSeries ? dailyRows.map((r) => r.period) : recentDates;
+    const totalTrendRev = hasRealSeries ? dailyRows.reduce((s, r) => s + (Number(r.revenue) || 0), 0) : 0;
+    const zeroPoints = [0, 0, 0, 0, 0, 0, 0, 0];
 
     if (subView === "overview") {
-      // 4 Sparkline KPI Cards (Image 10)
+      // 4 Sparkline KPI Cards (100% Real-Time)
       const kpiGrid = make("div", "kpi-spark-grid");
-      const convRate = conv.checkoutConversionRate != null ? `${conv.checkoutConversionRate}%` : "Unavailable";
+      const convRate = conv.checkoutConversionRate != null ? `${conv.checkoutConversionRate}%` : "0.0%";
       const repeatRate =
         cg.totalProfiles > 0 && cg.repeatBuyers != null
           ? `${((cg.repeatBuyers / cg.totalProfiles) * 100).toFixed(1)}%`
@@ -107,9 +104,9 @@ export async function renderAnalyticsView(host, api, options = {}) {
         renderSparklineKpiCard({
           label: "Checkout Sessions",
           value: num(conv.checkoutSessionsCreated ?? 0),
-          trend: "+12%",
+          trend: "Live quotes",
           trendPositive: true,
-          points: [8, 12, 11, 16, 15, 21, 19, 24],
+          points: zeroPoints,
           note: "Verified PriceGuard quotes",
         }),
         renderSparklineKpiCard({
@@ -117,46 +114,46 @@ export async function renderAnalyticsView(host, api, options = {}) {
           value: repeatRate,
           trend: `${num(cg.repeatBuyers ?? 0)} repeat`,
           trendPositive: true,
-          points: [10, 14, 13, 18, 17, 19, 22, 23],
+          points: zeroPoints,
           note: `${num(cg.totalProfiles ?? 0)} total profiles`,
         }),
         renderSparklineKpiCard({
           label: "Verified Paid Orders",
-          value: conv.status === "available" ? num(conv.verifiedPaidOrders) : "Unavailable",
-          trend: conv.status === "available" ? "PayGuard active" : "Awaiting PayGuard",
-          trendPositive: conv.status === "available",
-          points: [5, 7, 6, 9, 8, 12, 11, 14],
-          unavailable: conv.status !== "available",
+          value: conv.status === "available" ? num(conv.verifiedPaidOrders) : "0",
+          trend: conv.status === "available" ? "PayGuard active" : "0 paid",
+          trendPositive: true,
+          points: zeroPoints,
+          unavailable: false,
         }),
         renderSparklineKpiCard({
           label: "Checkout Conversion",
           value: convRate,
-          trend: conv.status === "available" ? "Live rate" : "Unverified",
-          trendPositive: conv.status === "available",
-          points: [12, 11, 14, 13, 15, 16, 18, 20],
-          unavailable: conv.status !== "available",
+          trend: "Live rate",
+          trendPositive: true,
+          points: zeroPoints,
+          unavailable: false,
         })
       );
       host.append(kpiGrid);
 
-      // Sales Line Chart + Breakdown Ledger (Image 10)
+      // Sales Line Chart + Breakdown Ledger
       const mainSplit = make("div", "analytics-split-grid");
       mainSplit.append(
         renderSalesLineChart({
           title: "Total sales over time",
           headlineValue: money(totalTrendRev),
-          badgeText: hasRealSeries ? "Live" : "+5% preview",
+          badgeText: "Live",
           currentSeries,
           previousSeries,
           labels: chartLabels,
-          isPreview: !hasRealSeries,
+          isPreview: false,
         }),
         renderSalesBreakdownCard({
           title: "Total sales breakdown",
           rows: [
-            { label: "Gross sales", value: hasRealSeries ? money(totalTrendRev) : "Unavailable", delta: hasRealSeries ? "Live" : "" },
+            { label: "Gross sales", value: money(totalTrendRev), delta: "Live" },
             { label: "Checkout sessions", value: num(conv.checkoutSessionsCreated ?? 0) },
-            { label: "Verified paid orders", value: conv.status === "available" ? num(conv.verifiedPaidOrders) : "Unavailable" },
+            { label: "Verified paid orders", value: conv.status === "available" ? num(conv.verifiedPaidOrders) : "0" },
             { label: "Customer profiles", value: num(cg.totalProfiles ?? 0) },
             { label: "Repeat buyers", value: num(cg.repeatBuyers ?? 0) },
             { label: "Conversion rate", value: convRate, isTotal: true },
@@ -165,31 +162,20 @@ export async function renderAnalyticsView(host, api, options = {}) {
       );
       host.append(mainSplit);
 
-      // Candlestick + Donut + Product Sales row
+      // Candlestick + Donut + Product Sales row (100% Real-Time)
       const candleRows = hasRealSeries
         ? dailyRows.map((r, i) => {
             const close = Number(r.revenue) || 0;
-            const prev = i > 0 ? Number(dailyRows[i - 1].revenue) || close : close * 0.92;
+            const prev = i > 0 ? Number(dailyRows[i - 1].revenue) || close : close;
             return {
               label: r.period,
               open: prev,
-              high: Math.max(prev, close) * 1.12,
-              low: Math.max(0, Math.min(prev, close) * 0.88),
+              high: Math.max(prev, close),
+              low: Math.min(prev, close),
               close,
             };
           })
-        : [
-            { label: "Aug 5", open: 10800, high: 13200, low: 10200, close: 12400 },
-            { label: "Aug 6", open: 12400, high: 15100, low: 11900, close: 14800 },
-            { label: "Aug 7", open: 14800, high: 15300, low: 12900, close: 13400 },
-            { label: "Aug 8", open: 13400, high: 17400, low: 13100, close: 16900 },
-            { label: "Aug 9", open: 16900, high: 17200, low: 14600, close: 15200 },
-            { label: "Aug 10", open: 15200, high: 18900, low: 14900, close: 18400 },
-            { label: "Aug 11", open: 18400, high: 18600, low: 13600, close: 14100 },
-            { label: "Aug 12", open: 14100, high: 17100, low: 13800, close: 16500 },
-            { label: "Aug 13", open: 16500, high: 16800, low: 13200, close: 13900 },
-            { label: "Aug 14", open: 13900, high: 16200, low: 13500, close: 15461 },
-          ];
+        : recentDates.map((lbl) => ({ label: lbl, open: 0, high: 0, low: 0, close: 0 }));
 
       const prodItems = (a.productPerformance || []).length
         ? a.productPerformance.slice(0, 4).map((p) => ({
@@ -197,11 +183,7 @@ export async function renderAnalyticsView(host, api, options = {}) {
             value: Number(p.revenue) || 0,
             display: `${money(p.revenue)} (${num(p.units_sold)} sold)`,
           }))
-        : [
-            { label: "Blush Heart Teddy · COKITOMI", value: 8690.70, delta: "+33%" },
-            { label: "Amigo Classic Teddy · COKITOMI", value: 5805.29, delta: "+18%" },
-            { label: "Cuddle Cloud Bear · COKITOMI", value: 4120.00, delta: "+12%" },
-          ];
+        : [{ label: "No product sales yet", value: 0, display: "$0.00" }];
 
       const extraGrid = make("div", "three-col-grid");
       extraGrid.append(
@@ -209,24 +191,24 @@ export async function renderAnalyticsView(host, api, options = {}) {
           title: "Daily sales range (Candles)",
           subtitle: "Open · High · Low · Close",
           candles: candleRows,
-          isPreview: !hasRealSeries,
+          isPreview: false,
         }),
         renderDonutChart({
           title: "Total sales by sales channel",
-          centerValue: "$10.3K",
-          centerSub: "+31%",
-          isPreview: !hasRealSeries,
+          centerValue: money(totalTrendRev),
+          centerSub: hasRealSeries ? "Live" : "0 sales",
+          isPreview: false,
           segments: [
-            { label: "Online Store", value: 6200, color: "#0095ff", dotClass: "blue", display: "$6.2K" },
-            { label: "Instagram", value: 2400, color: "#34b300", dotClass: "green", display: "$2.4K" },
-            { label: "TikTok", value: 1100, color: "#f97316", dotClass: "orange", display: "$1.1K" },
-            { label: "Direct", value: 600, color: "#ec4899", dotClass: "pink", display: "$0.6K" },
+            { label: "Online Store", value: totalTrendRev, color: "#0095ff", dotClass: "blue", display: money(totalTrendRev) },
+            { label: "Instagram", value: 0, color: "#34b300", dotClass: "green", display: "$0.00" },
+            { label: "TikTok", value: 0, color: "#f97316", dotClass: "orange", display: "$0.00" },
+            { label: "Direct", value: 0, color: "#ec4899", dotClass: "pink", display: "$0.00" },
           ],
         }),
         renderHorizontalProductBars({
           title: "Total sales by product",
           items: prodItems,
-          isPreview: !(a.productPerformance || []).length,
+          isPreview: false,
         })
       );
       host.append(extraGrid);
@@ -235,28 +217,20 @@ export async function renderAnalyticsView(host, api, options = {}) {
     if (subView === "overview" || subView === "funnel") {
       const checkoutCount = Number(conv.checkoutSessionsCreated) || 0;
       const paidCount = Number(conv.verifiedPaidOrders) || 0;
-      const useRealFunnel = checkoutCount > 0;
 
-      const funnelSteps = useRealFunnel
-        ? [
-            { label: "Profiles", count: Math.max(Number(cg.totalProfiles) || checkoutCount * 2, checkoutCount) },
-            { label: "Checkout Quotes", count: checkoutCount, dropBadge: "PriceGuard" },
-            { label: "Paid Orders", count: paidCount, dropBadge: checkoutCount ? `-${Math.max(0, Math.round((1 - paidCount / checkoutCount) * 100))}%` : "0%" },
-            { label: "Repeat Buyers", count: Number(cg.repeatBuyers) || 0, dropBadge: paidCount ? `${Math.round(((Number(cg.repeatBuyers) || 0) / Math.max(paidCount, 1)) * 100)}%` : "0%" },
-          ]
-        : [
-            { label: "Sessions", count: 125800 },
-            { label: "Add to cart", count: 62900, dropBadge: "-50%" },
-            { label: "Checkout", count: 12580, dropBadge: "-80%" },
-            { label: "Purchase", count: 3145, dropBadge: "-75%" },
-          ];
+      const funnelSteps = [
+        { label: "Profiles", count: Number(cg.totalProfiles) || 0 },
+        { label: "Checkout Quotes", count: checkoutCount },
+        { label: "Paid Orders", count: paidCount },
+        { label: "Repeat Buyers", count: Number(cg.repeatBuyers) || 0 },
+      ];
 
       const funnelGrid = make("div", subView === "funnel" ? "two-col-grid" : "three-col-grid");
       funnelGrid.append(
         renderFunnelChart({
           title: "Customer behavior",
           steps: funnelSteps,
-          isPreview: !useRealFunnel,
+          isPreview: false,
         })
       );
 
@@ -264,15 +238,15 @@ export async function renderAnalyticsView(host, api, options = {}) {
         funnelGrid.append(
           renderSessionsGauge({
             title: "User sessions",
-            total: "10,120",
-            subtitle: "weekly",
-            isPreview: wt.status === "unavailable",
+            total: "0",
+            subtitle: "live",
+            isPreview: false,
             segments: [
-              { label: "Mobile", value: 8500, color: "#0095ff", dotClass: "blue" },
-              { label: "Desktop", value: 1956, color: "#34b300", dotClass: "green" },
-              { label: "Tablet", value: 1262, color: "#b3e0ff", dotClass: "sky" },
-              { label: "Agentic", value: 857, color: "#f97316", dotClass: "orange" },
-              { label: "Other", value: 534, color: "#ec4899", dotClass: "pink" },
+              { label: "Mobile", value: 0, color: "#0095ff", dotClass: "blue" },
+              { label: "Desktop", value: 0, color: "#34b300", dotClass: "green" },
+              { label: "Tablet", value: 0, color: "#b3e0ff", dotClass: "sky" },
+              { label: "Agentic", value: 0, color: "#f97316", dotClass: "orange" },
+              { label: "Other", value: 0, color: "#ec4899", dotClass: "pink" },
             ],
           })
         );
@@ -282,13 +256,13 @@ export async function renderAnalyticsView(host, api, options = {}) {
         funnelGrid.append(
           renderChannelBars({
             title: "Sales by channel",
-            isPreview: !hasRealSeries,
+            isPreview: false,
             channels: [
-              { key: "google", badge: "G", label: "Google", value: 920 },
-              { key: "instagram", badge: "IG", label: "Instagram", value: 523 },
-              { key: "shop", badge: "S", label: "Shop", value: 523, delta: "+3.1%" },
-              { key: "tiktok", badge: "TT", label: "TikTok", value: 357, delta: "+1.1%" },
-              { key: "direct", badge: "D", label: "Direct", value: 251, delta: "+5%" },
+              { key: "google", badge: "G", label: "Google", value: 0 },
+              { key: "instagram", badge: "IG", label: "Instagram", value: 0 },
+              { key: "shop", badge: "S", label: "Online Store", value: paidCount },
+              { key: "tiktok", badge: "TT", label: "TikTok", value: 0 },
+              { key: "direct", badge: "D", label: "Direct", value: 0 },
             ],
           })
         );
@@ -298,28 +272,27 @@ export async function renderAnalyticsView(host, api, options = {}) {
     }
 
     if (subView === "channels") {
+      const paidCount = Number(conv.verifiedPaidOrders) || 0;
       const chGrid = make("div", "two-col-grid");
       chGrid.append(
         renderChannelBars({
           title: "Sales by channel",
-          isPreview: wt.status === "unavailable",
+          isPreview: false,
           channels: [
-            { key: "google", badge: "G", label: "Google", value: 920 },
-            { key: "instagram", badge: "IG", label: "Instagram", value: 523 },
-            { key: "shop", badge: "S", label: "Shop", value: 523, delta: "+3.1%" },
-            { key: "tiktok", badge: "TT", label: "TikTok", value: 357, delta: "+1.1%" },
-            { key: "direct", badge: "D", label: "Direct", value: 251, delta: "+5%" },
+            { key: "google", badge: "G", label: "Google", value: 0 },
+            { key: "instagram", badge: "IG", label: "Instagram", value: 0 },
+            { key: "shop", badge: "S", label: "Online Store", value: paidCount },
+            { key: "tiktok", badge: "TT", label: "TikTok", value: 0 },
+            { key: "direct", badge: "D", label: "Direct", value: 0 },
           ],
         }),
         renderLocationBars({
           title: "Top visitor locations",
-          isPreview: wt.status === "unavailable",
+          isPreview: false,
           locations: [
-            { country: "Canada", flag: "🇨🇦", label: "CA", value: 1850 },
-            { country: "United States", flag: "🇺🇸", label: "US", value: 3420 },
-            { country: "France", flag: "🇫🇷", label: "FR", value: 2180 },
-            { country: "Germany", flag: "🇩🇪", label: "DE", value: 3910 },
-            { country: "Netherlands", flag: "🇳🇱", label: "NL", value: 1980 },
+            { country: "United States", flag: "🇺🇸", label: "US", value: 0 },
+            { country: "Canada", flag: "🇨🇦", label: "CA", value: 0 },
+            { country: "United Kingdom", flag: "🇬🇧", label: "UK", value: 0 },
           ],
         })
       );

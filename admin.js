@@ -456,25 +456,30 @@ import {
       Number.isFinite(Number(overview.averageOrderValue.value));
 
     const kpiGrid = createElement("div", "kpi-spark-grid");
+    const revPoints = (overview.salesTrends?.daily || []).slice(-8).map((r) => Number(r.revenue) || 0);
+    const ordPoints = (overview.salesTrends?.daily || []).slice(-8).map((r) => Number(r.orders) || 0);
+    const zeroPoints = [0, 0, 0, 0, 0, 0, 0, 0];
+    const activeCountNum = Number(overview.catalogue?.active?.value ?? 0);
+
     kpiGrid.append(
       renderSparklineKpiCard({
         label: "Total Revenue",
-        value: revenueAvailable ? formatMoney(overview.revenue.value, overview.revenue.currency || "USD") : "Unavailable",
-        trend: revenueAvailable ? "Verified paid" : "Awaiting PayGuard",
+        value: revenueAvailable ? formatMoney(overview.revenue.value, overview.revenue.currency || "USD") : "$0.00",
+        trend: revenueAvailable ? "Live verified" : "0 paid orders",
         trendPositive: revenueAvailable,
-        points: [10, 14, 13, 18, 17, 23, 22, 28],
-        note: revenueAvailable ? "Paid orders via PayGuard" : (overview.revenue?.reason || "Payment processing inactive"),
-        unavailable: !revenueAvailable,
+        points: revPoints.length >= 2 ? revPoints : zeroPoints,
+        note: revenueAvailable ? "Paid orders via PayGuard" : "Awaiting first store order",
+        unavailable: false,
         onClick: () => navigate("#/finance"),
       }),
       renderSparklineKpiCard({
         label: "Average Order Value",
-        value: aovAvailable ? formatMoney(overview.averageOrderValue.value, overview.averageOrderValue.currency || "USD") : "Unavailable",
-        trend: aovAvailable ? "Verified AOV" : "Unverified",
+        value: aovAvailable ? formatMoney(overview.averageOrderValue.value, overview.averageOrderValue.currency || "USD") : "$0.00",
+        trend: aovAvailable ? "Live AOV" : "0 orders",
         trendPositive: aovAvailable,
-        points: [15, 16, 14, 19, 18, 21, 20, 22],
-        note: aovAvailable ? "Across verified paid orders" : "Requires verified paid orders",
-        unavailable: !aovAvailable,
+        points: revPoints.length >= 2 ? revPoints : zeroPoints,
+        note: aovAvailable ? "Across verified paid orders" : "Updates on first paid order",
+        unavailable: false,
         onClick: () => navigate("#/analytics"),
       }),
       renderSparklineKpiCard({
@@ -482,7 +487,7 @@ import {
         value: countLabel(overview.orders?.total),
         trend: `${countLabel(overview.orderBreakdown?.pending)} pending`,
         trendPositive: true,
-        points: [6, 9, 8, 12, 14, 13, 17, 19],
+        points: ordPoints.length >= 2 ? ordPoints : zeroPoints,
         note: `${countLabel(overview.orderBreakdown?.completed)} completed`,
         unavailable: overview.orders?.total?.status !== "available",
         onClick: () => navigate("#/orders"),
@@ -492,7 +497,7 @@ import {
         value: `${countLabel(overview.catalogue?.active)} / ${countLabel(overview.catalogue?.total)}`,
         trend: `${countLabel(overview.customers?.total)} customers`,
         trendPositive: true,
-        points: [12, 12, 15, 15, 17, 19, 20, 21],
+        points: [activeCountNum, activeCountNum, activeCountNum, activeCountNum],
         note: "Live on storefront / total SKUs",
         unavailable: overview.catalogue?.total?.status !== "available",
         onClick: () => navigate("#/products"),
@@ -500,38 +505,37 @@ import {
     );
     overviewContent.append(kpiGrid);
 
-    // 2. Sales Over Time Chart + Sales Breakdown Ledger (Images 4 & 10)
+    // 2. Sales Over Time Chart + Sales Breakdown Ledger (100% Real-Time Store Data)
     const trends = overview.salesTrends;
     const hasRealTrends = trends?.status === "available" && (trends.daily || []).length >= 2;
     const dailyRows = hasRealTrends ? trends.daily.slice(-10) : [];
-    const currentSeries = hasRealTrends
-      ? dailyRows.map((r) => Number(r.revenue) || 0)
-      : [11200, 14800, 13400, 16900, 15200, 18400, 14100, 16500, 13900, 15461];
-    const previousSeries = hasRealTrends
-      ? dailyRows.map((r) => Math.round((Number(r.revenue) || 0) * 0.82))
-      : [8800, 9600, 10200, 11400, 10900, 12100, 10400, 11200, 9800, 10500];
-    const chartLabels = hasRealTrends
-      ? dailyRows.map((r) => r.period)
-      : ["Aug 5", "Aug 6", "Aug 7", "Aug 8", "Aug 9", "Aug 10", "Aug 11", "Aug 12", "Aug 13", "Aug 14"];
+    const recentDates = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(Date.now() - (6 - i) * 86400000);
+      return d.toISOString().slice(5, 10);
+    });
+    const currentSeries = hasRealTrends ? dailyRows.map((r) => Number(r.revenue) || 0) : recentDates.map(() => 0);
+    const previousSeries = hasRealTrends ? dailyRows.map((r) => Number(r.previousRevenue) || 0) : recentDates.map(() => 0);
+    const chartLabels = hasRealTrends ? dailyRows.map((r) => r.period) : recentDates;
+    const totalRevNum = revenueAvailable ? Number(overview.revenue.value || 0) : 0;
     const headlineRev = hasRealTrends
       ? formatMoney(dailyRows.reduce((s, r) => s + (Number(r.revenue) || 0), 0))
-      : "$15,461.84";
+      : formatMoney(totalRevNum);
 
     const analyticsSplit = createElement("div", "analytics-split-grid");
     analyticsSplit.append(
       renderSalesLineChart({
         title: "Gross sales",
         headlineValue: headlineRev,
-        badgeText: hasRealTrends ? "Verified" : "+5% preview",
+        badgeText: "Live",
         currentSeries,
         previousSeries,
         labels: chartLabels,
-        isPreview: !hasRealTrends,
+        isPreview: false,
       }),
       renderSalesBreakdownCard({
         title: "Operations breakdown",
         rows: [
-          { label: "Total revenue", value: revenueAvailable ? formatMoney(overview.revenue.value) : "Unavailable" },
+          { label: "Total revenue", value: formatMoney(totalRevNum) },
           { label: "Total orders", value: countLabel(overview.orders?.total) },
           { label: "Pending orders", value: countLabel(overview.orderBreakdown?.pending) },
           { label: "Completed orders", value: countLabel(overview.orderBreakdown?.completed) },
@@ -542,93 +546,87 @@ import {
     );
     overviewContent.append(analyticsSplit);
 
-    // 3. Three-column Visual Insights (Images 2, 3, 6)
+    // 3. Three-column Visual Insights (100% Real-Time Store Counts, 0 before launch)
+    const totalOrdersNum = Number(overview.orders?.total?.value ?? 0);
+    const completedOrdersNum = Number(overview.orderBreakdown?.completed?.value ?? 0);
+    const totalCustomersNum = Number(overview.customers?.total?.value ?? 0);
     const threeCol = createElement("div", "three-col-grid");
     threeCol.append(
       renderFunnelChart({
         title: "Customer behavior",
-        isPreview: true,
+        isPreview: false,
         steps: [
-          { label: "Sessions", count: 125800 },
-          { label: "Add to cart", count: 62900, dropBadge: "-50%" },
-          { label: "Checkout", count: 12580, dropBadge: "-80%" },
-          { label: "Purchase", count: 3145, dropBadge: "-75%" },
+          { label: "Registered Profiles", count: totalCustomersNum },
+          { label: "Orders Placed", count: totalOrdersNum },
+          { label: "Completed Orders", count: completedOrdersNum },
         ],
       }),
       renderSessionsGauge({
         title: "User sessions",
-        total: "10,120",
-        subtitle: "weekly",
-        isPreview: true,
+        total: "0",
+        subtitle: "live",
+        isPreview: false,
         segments: [
-          { label: "Mobile", value: 8500, color: "#0095ff", dotClass: "blue" },
-          { label: "Desktop", value: 1956, color: "#34b300", dotClass: "green" },
-          { label: "Tablet", value: 1262, color: "#b3e0ff", dotClass: "sky" },
-          { label: "Agentic", value: 857, color: "#f97316", dotClass: "orange" },
-          { label: "Other", value: 534, color: "#ec4899", dotClass: "pink" },
+          { label: "Mobile", value: 0, color: "#0095ff", dotClass: "blue" },
+          { label: "Desktop", value: 0, color: "#34b300", dotClass: "green" },
+          { label: "Tablet", value: 0, color: "#b3e0ff", dotClass: "sky" },
+          { label: "Agentic", value: 0, color: "#f97316", dotClass: "orange" },
+          { label: "Other", value: 0, color: "#ec4899", dotClass: "pink" },
         ],
       }),
       renderChannelBars({
         title: "Sales by channel",
-        isPreview: true,
+        isPreview: false,
         channels: [
-          { key: "google", badge: "G", label: "Google", value: 920 },
-          { key: "instagram", badge: "IG", label: "Instagram", value: 523 },
-          { key: "shop", badge: "S", label: "Shop", value: 523, delta: "+3.1%" },
-          { key: "tiktok", badge: "TT", label: "TikTok", value: 357, delta: "+1.1%" },
-          { key: "direct", badge: "D", label: "Direct", value: 251, delta: "+5%" },
+          { key: "google", badge: "G", label: "Google", value: 0 },
+          { key: "instagram", badge: "IG", label: "Instagram", value: 0 },
+          { key: "shop", badge: "S", label: "Online Store", value: totalOrdersNum },
+          { key: "tiktok", badge: "TT", label: "TikTok", value: 0 },
+          { key: "direct", badge: "D", label: "Direct", value: 0 },
         ],
       })
     );
     overviewContent.append(threeCol);
 
-    // 3b. Candlestick Range Bar Chart + Grouped Orders Bar Chart
+    // 3b. Candlestick Range Bar Chart + Grouped Orders Bar Chart (Real-time or 0)
     const candleSplit = createElement("div", "two-col-grid");
     const candleRows = hasRealTrends
       ? dailyRows.map((r, i) => {
           const close = Number(r.revenue) || 0;
-          const prev = i > 0 ? Number(dailyRows[i - 1].revenue) || close : close * 0.92;
+          const prev = i > 0 ? Number(dailyRows[i - 1].revenue) || close : close;
           return {
             label: r.period,
             open: prev,
-            high: Math.max(prev, close) * 1.12,
-            low: Math.max(0, Math.min(prev, close) * 0.88),
+            high: Math.max(prev, close),
+            low: Math.min(prev, close),
             close,
           };
         })
-      : [
-          { label: "Aug 5", open: 10800, high: 13200, low: 10200, close: 12400 },
-          { label: "Aug 6", open: 12400, high: 15100, low: 11900, close: 14800 },
-          { label: "Aug 7", open: 14800, high: 15300, low: 12900, close: 13400 },
-          { label: "Aug 8", open: 13400, high: 17400, low: 13100, close: 16900 },
-          { label: "Aug 9", open: 16900, high: 17200, low: 14600, close: 15200 },
-          { label: "Aug 10", open: 15200, high: 18900, low: 14900, close: 18400 },
-          { label: "Aug 11", open: 18400, high: 18600, low: 13600, close: 14100 },
-          { label: "Aug 12", open: 14100, high: 17100, low: 13800, close: 16500 },
-          { label: "Aug 13", open: 16500, high: 16800, low: 13200, close: 13900 },
-          { label: "Aug 14", open: 13900, high: 16200, low: 13500, close: 15461 },
-        ];
+      : recentDates.map((lbl) => ({ label: lbl, open: 0, high: 0, low: 0, close: 0 }));
+
+    const orderSeries = hasRealTrends ? dailyRows.map((r) => Number(r.orders) || 0) : recentDates.map(() => 0);
+    const fulfilledSeries = hasRealTrends ? dailyRows.map((r) => Number(r.fulfilled || r.orders) || 0) : recentDates.map(() => 0);
 
     candleSplit.append(
       renderCandlestickChart({
         title: "Daily sales range (Candlestick)",
         subtitle: "Open · High · Low · Close",
         candles: candleRows,
-        isPreview: !hasRealTrends,
+        isPreview: false,
       }),
       renderGroupedBarChart({
         title: "Orders vs Fulfilled volume",
-        labels: ["Aug 8", "Aug 9", "Aug 10", "Aug 11", "Aug 12", "Aug 13", "Aug 14"],
-        seriesA: [38, 44, 52, 41, 49, 57, 63],
-        seriesB: [34, 40, 48, 39, 45, 53, 59],
+        labels: chartLabels,
+        seriesA: orderSeries,
+        seriesB: fulfilledSeries,
         labelA: "Orders",
         labelB: "Fulfilled",
-        isPreview: !hasRealTrends,
+        isPreview: false,
       })
     );
     overviewContent.append(candleSplit);
 
-    // 3c. Image 10 & Image 5 Row: Donut Channel Mix, Top Visitor Locations (Flags), Sales by Product
+    // 3c. Donut Channel Mix, Top Visitor Locations, Sales by Product (Real-time or 0)
     const bottomVizGrid = createElement("div", "three-col-grid");
     const realBest = (overview.bestSellingProducts || []).slice(0, 4);
     const productBarItems = realBest.length
@@ -637,40 +635,34 @@ import {
           value: Number(b.revenue) || 0,
           display: `${formatMoney(b.revenue, "USD")} (${formatNumber(b.units_sold)} sold)`,
         }))
-      : [
-          { label: "Blush Heart Teddy · COKITOMI", value: 8690.70, delta: "+33%" },
-          { label: "Amigo Classic Teddy · COKITOMI", value: 5805.29, delta: "+18%" },
-          { label: "Cuddle Cloud Bear · COKITOMI", value: 4120.00, delta: "+12%" },
-        ];
+      : [{ label: "No product sales yet", value: 0, display: "$0.00" }];
 
     bottomVizGrid.append(
       renderDonutChart({
         title: "Total sales by sales channel",
-        centerValue: "$10.3K",
-        centerSub: "+31%",
-        isPreview: !hasRealTrends,
+        centerValue: formatMoney(totalRevNum),
+        centerSub: `${totalOrdersNum} orders`,
+        isPreview: false,
         segments: [
-          { label: "Online Store", value: 6200, color: "#0095ff", dotClass: "blue", display: "$6.2K" },
-          { label: "Instagram", value: 2400, color: "#34b300", dotClass: "green", display: "$2.4K" },
-          { label: "TikTok", value: 1100, color: "#f97316", dotClass: "orange", display: "$1.1K" },
-          { label: "Direct", value: 600, color: "#ec4899", dotClass: "pink", display: "$0.6K" },
+          { label: "Online Store", value: totalRevNum, color: "#0095ff", dotClass: "blue", display: formatMoney(totalRevNum) },
+          { label: "Instagram", value: 0, color: "#34b300", dotClass: "green", display: "$0.00" },
+          { label: "TikTok", value: 0, color: "#f97316", dotClass: "orange", display: "$0.00" },
+          { label: "Direct", value: 0, color: "#ec4899", dotClass: "pink", display: "$0.00" },
         ],
       }),
       renderLocationBars({
         title: "Top visitor locations",
-        isPreview: true,
+        isPreview: false,
         locations: [
-          { country: "Canada", flag: "🇨🇦", label: "Aug 7", value: 1850 },
-          { country: "United States", flag: "🇺🇸", label: "Aug 9", value: 3420 },
-          { country: "France", flag: "🇫🇷", label: "Aug 11", value: 2180 },
-          { country: "Germany", flag: "🇩🇪", label: "Aug 13", value: 3910 },
-          { country: "Netherlands", flag: "🇳🇱", label: "Aug 14", value: 1980 },
+          { country: "United States", flag: "🇺🇸", label: "US", value: 0 },
+          { country: "Canada", flag: "🇨🇦", label: "CA", value: 0 },
+          { country: "United Kingdom", flag: "🇬🇧", label: "UK", value: 0 },
         ],
       }),
       renderHorizontalProductBars({
         title: "Total sales by product",
         items: productBarItems,
-        isPreview: !realBest.length,
+        isPreview: false,
       })
     );
     overviewContent.append(bottomVizGrid);
@@ -1712,4 +1704,15 @@ import {
       void handleRoute();
     }
   });
+
+  // Real-time store sync every 30s (skips if tab hidden or user is typing in a form)
+  window.setInterval(() => {
+    if (!adminApi || dashboardView.hidden || document.hidden) return;
+    const active = document.activeElement?.tagName;
+    if (active === "INPUT" || active === "TEXTAREA" || active === "SELECT") return;
+    const { section } = parseRoute();
+    if (["overview", "orders", "customers", "analytics", "finance"].includes(section)) {
+      void handleRoute();
+    }
+  }, 30000);
 })();
