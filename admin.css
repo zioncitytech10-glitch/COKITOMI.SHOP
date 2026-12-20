@@ -3089,3 +3089,116 @@ select{
     pointer-events: auto;
   }
 }
+
+/* ===== MOBILE TOOLBAR INPUT HEIGHT FIX, CLEAN MOBILE TOPBAR & ONLINE STORE PREVIEW ===== */
+@media (max-width:768px){
+  .admin-toolbar input,
+  .admin-toolbar select{
+    flex:0 0 auto !important;
+    width:100% !important;
+    max-width:none !important;
+    height:44px;
+    min-height:44px;
+    max-height:48px;
+  }
+  .admin-toolbar .quiet-button,
+  .admin-toolbar .primary-button{
+    flex:0 0 auto;
+    width:100%;
+    height:44px;
+  }
+  .topbar{
+    flex-direction:row;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    padding:10px 12px;
+    gap:8px;
+  }
+  .topbar-left{
+    width:auto;
+    flex:1 1 auto;
+    min-width:0;
+    gap:8px;
+  }
+  .breadcrumb-stack{
+    min-width:0;
+  }
+  #pageTitle{
+    font-size:1.1rem;
+    line-height:1.2;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .account-tools{
+    width:auto;
+    flex:0 0 auto;
+    gap:6px;
+  }
+  .env-pill,
+  .admin-email-pill{
+    display:none;
+  }
+}
+
+.store-preview-card{
+  margin-bottom:20px;
+}
+.store-preview-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-bottom:14px;
+}
+.store-preview-controls{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.store-preview-controls select{
+  min-height:40px;
+  padding:0 12px;
+  border:1px solid var(--line-strong);
+  border-radius:9px;
+  background:#fff;
+  font:inherit;
+}
+.store-open-btn{
+  text-decoration:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:0 14px;
+}
+.store-iframe-wrap{
+  width:100%;
+  border:1px solid #e5e7eb;
+  border-radius:14px;
+  overflow:hidden;
+  background:#fff8f5;
+  display:flex;
+  justify-content:center;
+}
+.store-iframe{
+  width:100%;
+  height:540px;
+  border:0;
+  background:#fff;
+  transition:width 0.2s ease;
+}
+.store-iframe-wrap.is-mobile-frame .store-iframe{
+  width:390px;
+  max-width:100%;
+  border-left:1px solid #e5e7eb;
+  border-right:1px solid #e5e7eb;
+}
+.store-quick-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:12px 0 16px;
+}

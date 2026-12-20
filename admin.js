@@ -7,6 +7,7 @@ import { renderMarketingView } from "./admin-marketing.js?v=20261219-ui7";
 import { renderAnalyticsView } from "./admin-analytics.js?v=20261219-ui7";
 import { renderFinanceView } from "./admin-finance.js?v=20261219-ui7";
 import { renderDiscountsView } from "./admin-discounts.js?v=20261219-ui7";
+import { renderOnlineStoreView } from "./admin-store.js?v=20261220-ui8";
 import {
   renderSparklineKpiCard,
   renderSalesLineChart,
@@ -1701,6 +1702,9 @@ import {
     }
     if (section === "discounts") {
       return renderDiscountsView(overviewContent, adminApi);
+    }
+    if (section === "online-store") {
+      return renderOnlineStoreView(overviewContent, navigate);
     }
     if (section === "security") {
       return renderSecurityView(overviewContent, adminApi);
