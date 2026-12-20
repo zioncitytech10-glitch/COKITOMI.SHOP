@@ -915,6 +915,11 @@ import {
   }
   document.getElementById("sidebarMobileClose")?.addEventListener("click", closeMobileSidebar);
   sidebarBackdrop?.addEventListener("click", closeMobileSidebar);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && sidebar?.classList.contains("is-mobile-open")) {
+      closeMobileSidebar();
+    }
+  });
 
   // Desktop collapsible sidebar (persisted)
   if (localStorage.getItem("cokitomi_sidebar_collapsed") === "1") {
