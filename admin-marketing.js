@@ -33,11 +33,43 @@ export async function renderMarketingView(host, api) {
   }
   const campaignSearch = make("input"); campaignSearch.type = "search"; campaignSearch.placeholder = "Filter campaign name…"; campaignSearch.setAttribute("aria-label", "Filter campaign name");
   const applyBtn = make("button", "quiet-button", "Apply filters"); applyBtn.type = "button";
-  controls.append(startInput, endInput, providerSelect, campaignSearch, applyBtn);
+  const refreshBtn = make("button", "quiet-button", "Refresh"); refreshBtn.type = "button";
+  controls.append(startInput, endInput, providerSelect, campaignSearch, applyBtn, refreshBtn);
   host.append(controls);
 
   const notice = make("p", "admin-notice", "Loading marketing status & campaign metrics…");
   host.append(notice);
+
+  const feedCard = make("section", "admin-record");
+  feedCard.append(
+    make("h3", "", "Live Product Catalog Feed API (TikTok Shop, Meta Commerce & Google)"),
+    make("p", "record-meta", "Paste these live feed URLs into TikTok Seller Center or Meta Commerce Manager to sync all active COKITOMI.SHOP products automatically.")
+  );
+  const feedGrid = make("div", "admin-product-list");
+  for (const [label, feedUrl] of [
+    ["Catalog Feed (CSV — TikTok / Meta / Google)", "https://cokitomi-api.onrender.com/api/catalog/feed.csv"],
+    ["Catalog Feed (XML — Google Shopping / Meta)", "https://cokitomi-api.onrender.com/api/catalog/feed.xml"],
+    ["Catalog API (JSON — Live Storefront Feed)", "https://cokitomi-api.onrender.com/api/catalog/products.json"],
+  ]) {
+    const row = make("div", "supplier-variant");
+    const info = make("div", "");
+    info.append(make("strong", "", label), make("p", "record-meta", feedUrl));
+    const copyBtn = make("button", "quiet-button", "Copy API Link");
+    copyBtn.type = "button";
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(feedUrl);
+        copyBtn.textContent = "Copied ✓";
+        window.setTimeout(() => { copyBtn.textContent = "Copy API Link"; }, 1800);
+      } catch {
+        window.prompt("Copy this Catalog Feed API URL:", feedUrl);
+      }
+    });
+    row.append(info, copyBtn);
+    feedGrid.append(row);
+  }
+  feedCard.append(feedGrid);
+  host.append(feedCard);
 
   const body = make("div", "admin-product-list");
   host.append(body);
@@ -264,5 +296,6 @@ export async function renderMarketingView(host, api) {
   }
 
   applyBtn.addEventListener("click", () => void load());
+  refreshBtn.addEventListener("click", () => void load());
   await load();
 }

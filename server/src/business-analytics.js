@@ -398,7 +398,7 @@ export function buildFinanceSummary({
   });
 
   // Also include active catalog products with unit margin info even before orders arrive
-  const catalogMarginOverview = products.filter((prod) => prod.is_active === true).map((prod) => {
+  const catalogMarginOverview = products.filter((prod) => prod.is_active !== false).map((prod) => {
     const r = prod.supplier_research;
     const verified = Boolean(r?.price_verified && r?.shipping_cost !== null && r?.shipping_cost !== undefined);
     const landed = verified ? round2(Number(r.supplier_price) + Number(r.shipping_cost)) : null;

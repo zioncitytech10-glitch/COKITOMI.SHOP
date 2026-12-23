@@ -286,6 +286,79 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { quote: publicQuote });
     }
 
+    // Public Product Catalog Feed API (CSV, XML, JSON) for TikTok Shop, Meta Commerce & Google Merchant
+    if (
+      req.method === "GET" &&
+      (url.pathname === "/api/catalog/feed.csv" || url.pathname === "/api/catalog/feed.xml" || url.pathname === "/api/catalog/products.json")
+    ) {
+      const rl = accessGuard.checkRateLimit({ bucket: "catalog_feed", subject: clientIp, maxRequests: 60, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many requests" });
+      const allProducts = await supabase.listProducts(200);
+      const base = config.storefrontBaseUrl.replace(/\/$/, "");
+      const active = (allProducts || []).filter((p) => p.is_active === true && p.image_url && Number(p.price) > 0);
+      const feedItems = active.map((p) => {
+        const cols = Array.isArray(p.collection_ids) ? p.collection_ids : [];
+        const isFloral = cols.includes("rose-bouquets");
+        const qty = p.stock_quantity === null || p.stock_quantity === undefined ? 10 : Number(p.stock_quantity);
+        const availability = qty > 0 ? "in stock" : "out of stock";
+        const cleanTitle = String(p.name || "").replace(/\s+/g, " ").trim().slice(0, 150);
+        const cleanDesc = String(p.description || p.detail_description || cleanTitle).replace(/\s+/g, " ").trim().slice(0, 500);
+        return {
+          id: String(p.id),
+          slug: String(p.slug || p.id),
+          title: cleanTitle,
+          description: cleanDesc,
+          availability,
+          condition: "new",
+          price: `${Number(p.price).toFixed(2)} ${String(p.currency || "USD").toUpperCase()}`,
+          priceAmount: Number(p.price).toFixed(2),
+          currency: String(p.currency || "USD").toUpperCase(),
+          stockQuantity: qty,
+          link: `${base}/product.html?id=${encodeURIComponent(p.id)}`,
+          image_link: String(p.image_url),
+          additional_image_link: Array.isArray(p.gallery_urls) ? p.gallery_urls.filter(Boolean).slice(0, 5).join(",") : "",
+          brand: "COKITOMI",
+          google_product_category: isFloral
+            ? "Home & Garden > Decor > Artificial Flora"
+            : "Toys & Games > Toys > Dolls, Playsets & Toy Figures > Stuffed Animals",
+          collections: cols,
+        };
+      });
+
+      if (url.pathname === "/api/catalog/products.json") {
+        return send(res, 200, { store: "COKITOMI.SHOP", count: feedItems.length, products: feedItems });
+      }
+
+      if (url.pathname === "/api/catalog/feed.csv") {
+        const csvEsc = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+        const headers = ["id", "title", "description", "availability", "condition", "price", "link", "image_link", "additional_image_link", "brand", "google_product_category"];
+        const lines = [headers.join(",")];
+        for (const item of feedItems) {
+          lines.push(headers.map((h) => csvEsc(item[h])).join(","));
+        }
+        res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "public, max-age=300" });
+        return res.end(lines.join("\n"));
+      }
+
+      const xmlEsc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const xmlItems = feedItems.map((item) => `
+    <item>
+      <g:id>${xmlEsc(item.id)}</g:id>
+      <g:title>${xmlEsc(item.title)}</g:title>
+      <g:description>${xmlEsc(item.description)}</g:description>
+      <g:link>${xmlEsc(item.link)}</g:link>
+      <g:image_link>${xmlEsc(item.image_link)}</g:image_link>
+      <g:condition>new</g:condition>
+      <g:availability>${xmlEsc(item.availability)}</g:availability>
+      <g:price>${xmlEsc(item.price)}</g:price>
+      <g:brand>COKITOMI</g:brand>
+      <g:google_product_category>${xmlEsc(item.google_product_category)}</g:google_product_category>
+    </item>`).join("");
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">\n  <channel>\n    <title>COKITOMI.SHOP Product Feed</title>\n    <link>${xmlEsc(base)}</link>\n    <description>Active COKITOMI.SHOP plush and rose gift products</description>${xmlItems}\n  </channel>\n</rss>`;
+      res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=300" });
+      return res.end(xml);
+    }
+
     // PriceGuard + FraudMonitor + OrderGuard Reservation + PayGuard Session
     if (req.method === "POST" && url.pathname === "/api/checkout/session") {
       const rl = accessGuard.checkRateLimit({ bucket: "checkout_session", subject: clientIp, maxRequests: 12, windowMs: 60_000 });

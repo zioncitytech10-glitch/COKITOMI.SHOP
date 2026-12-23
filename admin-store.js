@@ -135,13 +135,22 @@ export async function renderOnlineStoreView(host, navigate) {
     ["Manage Collections →", "#/products/collections"],
     ["Edit Discounts & Promos →", "#/discounts"],
     ["View Web Traffic →", "#/analytics"],
+    ["Catalog Feed CSV ↗", "https://cokitomi-api.onrender.com/api/catalog/feed.csv"],
   ]) {
-    const btn = make("button", "quiet-button", label);
-    btn.type = "button";
-    btn.addEventListener("click", () => {
-      if (typeof navigate === "function") navigate(route);
-    });
-    quickRow.append(btn);
+    if (route.startsWith("http")) {
+      const link = make("a", "quiet-button store-open-btn", label);
+      link.href = route;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      quickRow.append(link);
+    } else {
+      const btn = make("button", "quiet-button", label);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        if (typeof navigate === "function") navigate(route);
+      });
+      quickRow.append(btn);
+    }
   }
   pagesCard.append(quickRow);
 
