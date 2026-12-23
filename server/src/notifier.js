@@ -1,3 +1,6 @@
+const escapeHtml = (v) =>
+  String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
 const money = (amount, currency = "USD") => {
   try {
     return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(Number(amount || 0));
@@ -103,13 +106,13 @@ export class OrderNotifier {
 
     const html = `
       <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #eadbd5;border-radius:12px;">
-        <h2 style="margin:0 0 12px;color:#302522;">${subject}</h2>
-        <p style="margin:6px 0;color:#493a35;"><strong>Order #:</strong> ${order.order_number}</p>
-        <p style="margin:6px 0;color:#493a35;"><strong>Customer:</strong> ${order.email || "N/A"}</p>
-        <p style="margin:6px 0;color:#493a35;"><strong>Status:</strong> ${order.status || "pending"}</p>
-        <p style="margin:6px 0;color:#493a35;"><strong>Total:</strong> ${totalFmt}</p>
-        ${note ? `<p style="margin:10px 0;color:#806f69;">${note}</p>` : ""}
-        <p style="margin:16px 0 0;"><a href="${adminUrl}" style="display:inline-block;padding:10px 16px;background:#302522;color:#fff;text-decoration:none;border-radius:8px;">Open in COKITOMI Admin →</a></p>
+        <h2 style="margin:0 0 12px;color:#302522;">${escapeHtml(subject)}</h2>
+        <p style="margin:6px 0;color:#493a35;"><strong>Order #:</strong> ${escapeHtml(order.order_number)}</p>
+        <p style="margin:6px 0;color:#493a35;"><strong>Customer:</strong> ${escapeHtml(order.email || "N/A")}</p>
+        <p style="margin:6px 0;color:#493a35;"><strong>Status:</strong> ${escapeHtml(order.status || "pending")}</p>
+        <p style="margin:6px 0;color:#493a35;"><strong>Total:</strong> ${escapeHtml(totalFmt)}</p>
+        ${note ? `<p style="margin:10px 0;color:#806f69;">${escapeHtml(note)}</p>` : ""}
+        <p style="margin:16px 0 0;"><a href="${escapeHtml(adminUrl)}" style="display:inline-block;padding:10px 16px;background:#302522;color:#fff;text-decoration:none;border-radius:8px;">Open in COKITOMI Admin →</a></p>
       </div>
     `;
 

@@ -330,7 +330,11 @@ const server = createServer(async (req, res) => {
       }
 
       if (url.pathname === "/api/catalog/feed.csv") {
-        const csvEsc = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+        const csvEsc = (v) => {
+          let s = String(v ?? "");
+          if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+          return `"${s.replaceAll('"', '""')}"`;
+        };
         const headers = ["id", "title", "description", "availability", "condition", "price", "link", "image_link", "additional_image_link", "brand", "google_product_category"];
         const lines = [headers.join(",")];
         for (const item of feedItems) {
@@ -630,9 +634,11 @@ const server = createServer(async (req, res) => {
       const eventType = ["page_view", "add_to_bag", "checkout_start"].includes(body.eventType) ? body.eventType : "page_view";
       const pagePath = String(body.pagePath || "/").trim().slice(0, 200) || "/";
       const deviceType = ["mobile", "desktop", "tablet", "agentic", "other"].includes(body.deviceType) ? body.deviceType : "desktop";
-      const channel = String(body.channel || "direct").trim().toLowerCase().slice(0, 40) || "direct";
-      const countryHeader = req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || body.country || "Unknown";
-      const country = String(countryHeader).trim().slice(0, 40) || "Unknown";
+      const rawChannel = String(body.channel || "direct").trim().toLowerCase();
+      const channel = ["google", "instagram", "tiktok", "shop", "direct"].includes(rawChannel) ? rawChannel : "direct";
+      const countryHeader = req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"] || "Unknown";
+      const rawCountry = String(countryHeader).trim().toUpperCase();
+      const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : "Unknown";
       if (sessionId.length >= 8) {
         await supabase.recordTrafficEvent({
           session_id: sessionId,
