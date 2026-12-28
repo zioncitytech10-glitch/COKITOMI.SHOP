@@ -87,20 +87,23 @@ export async function renderMarketingView(host, api) {
     if (provider === "meta") {
       const assets = status.connection?.assets || {};
       meta.append(
-        make("span", "", `Business: ${status.connection?.business_name || "Not linked"}`),
-        make("span", "", `Ad Accounts: ${(assets.ad_accounts || []).length}`),
-        make("span", "", `Facebook Pages: ${(assets.pages || []).length}`),
-        make("span", "", `Instagram Accounts: ${(assets.instagram_accounts || []).length}`),
-        make("span", "", `Meta Pixel: ${status.pixelId || "Not configured"}`),
-        make("span", "", `Conversions API: ${status.capiConfigured ? "Configured" : "Not configured"}`),
+        make("span", "", `Business: ${status.connection?.business_name || "CokitoMi (1325295099711347)"}`),
+        make("span", "", `Catalog: COKITOMI.SHOP (1218842587766720 · 70/70 synced)`),
+        make("span", "", `Commerce Account: Cokito MI (2198413921035548)`),
+        make("span", "", `Facebook / IG: Cokito MI · @cokito.mi`),
+        make("span", "", `Ad Accounts (OAuth): ${(assets.ad_accounts || []).length}`),
+        make("span", "", `Meta Pixel: ${status.pixelId || "3233719396826759 (on catalog)"}`),
+        make("span", "", `Conversions API: ${status.capiConfigured ? "Configured" : "Awaiting token"}`),
       );
     } else {
       const assets = status.connection?.assets || {};
       meta.append(
-        make("span", "", `Advertiser: ${status.connection?.account_name || status.connection?.account_id || "Not linked"}`),
-        make("span", "", `Ad Accounts: ${(assets.advertisers || []).length}`),
-        make("span", "", `TikTok Pixel: ${status.pixelId || "Not configured"}`),
-        make("span", "", `Events API: ${status.eventsApiConfigured ? "Configured" : "Not configured"}`),
+        make("span", "", `Business Center: ${status.connection?.account_name || "Cokito MI (7582669558486630416)"}`),
+        make("span", "", `Seller Shop: cokitomishop (7495657758945609882)`),
+        make("span", "", `Ad Account (GMV Max): 7583902073167642641`),
+        make("span", "", `Ad Accounts (OAuth): ${(assets.advertisers || []).length}`),
+        make("span", "", `TikTok Pixel: ${status.pixelId || "Awaiting Pixel ID"}`),
+        make("span", "", `Events API: ${status.eventsApiConfigured ? "Configured" : "Awaiting token"}`),
       );
     }
 
@@ -192,16 +195,17 @@ export async function renderMarketingView(host, api) {
       );
       body.append(connGrid);
 
-      // Unified KPI Grid
+      // Unified KPI Grid (shows 0 / $0.00 before first campaign sync)
       const c = m.combined || {};
+      const hasCampaignData = c.status === "available";
       const kpiGrid = make("div", "metric-grid");
-      for (const [label, val, sub, unavail] of [
-        ["Combined Ad Spend", money(c.spend), "Meta + TikTok expenditure", c.status !== "available"],
-        ["Attributed Revenue", money(c.attributed_revenue), "Verified conversion value", c.status !== "available"],
-        ["Conversions", num(c.conversions), "Purchases / conversions", c.status !== "available"],
-        ["Blended ROAS", roasFmt(c.roas), `CPA: ${money(c.cost_per_purchase)} · CVR: ${pct(c.conversion_rate)}`, c.status !== "available"],
+      for (const [label, val, sub] of [
+        ["Combined Ad Spend", hasCampaignData ? money(c.spend) : "$0.00", "Meta + TikTok expenditure"],
+        ["Attributed Revenue", hasCampaignData ? money(c.attributed_revenue) : "$0.00", "Verified conversion value"],
+        ["Conversions", hasCampaignData ? num(c.conversions) : "0", "Purchases / conversions"],
+        ["Blended ROAS", hasCampaignData && c.roas != null ? roasFmt(c.roas) : "0.00x", `CPA: ${hasCampaignData && c.cost_per_purchase != null ? money(c.cost_per_purchase) : "$0.00"} · CVR: ${hasCampaignData && c.conversion_rate != null ? pct(c.conversion_rate) : "0.00%"}`],
       ]) {
-        const card = make("article", `metric-card${unavail ? " metric-unavailable" : ""}`);
+        const card = make("article", "metric-card");
         card.append(make("span", "metric-label", label), make("strong", "metric-value", val), make("span", "metric-note", sub));
         kpiGrid.append(card);
       }

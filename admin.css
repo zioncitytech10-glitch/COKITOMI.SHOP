@@ -3219,3 +3219,12 @@ select{
   border-radius:7px;
   flex:none;
 }
+
+@media (max-width:768px){
+  .table-wrap{
+    width:100%;
+    max-width:100%;
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+  }
+}
