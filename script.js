@@ -285,6 +285,31 @@
     const breadcrumb = document.getElementById("productBreadcrumb");
     if (breadcrumb) breadcrumb.textContent = collection?.name || "Shop All";
     document.title = `${product.name} | COKITOMI`;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute("content", String(cleanStorefrontCopy(product.description || product.detailDescription) || product.name).slice(0, 160));
+    }
+    const oldLd = document.getElementById("productSchemaJsonLd");
+    if (oldLd) oldLd.remove();
+    const ldScript = document.createElement("script");
+    ldScript.type = "application/ld+json";
+    ldScript.id = "productSchemaJsonLd";
+    ldScript.textContent = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: product.name,
+      image: images,
+      description: String(cleanStorefrontCopy(product.detailDescription || product.description) || product.name).slice(0, 400),
+      brand: { "@type": "Brand", name: "COKITOMI" },
+      offers: {
+        "@type": "Offer",
+        priceCurrency: "USD",
+        price: Number(product.price || 0).toFixed(2),
+        availability: Number(product.stockQuantity) === 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+        url: window.location.href,
+      },
+    });
+    document.head.append(ldScript);
     const productName = escapeHtml(product.name);
     target.innerHTML = `
       <div class="product-detail-layout">
@@ -735,14 +760,25 @@
       return "desktop";
     };
     const detectChannel = () => {
-      const utm = new URLSearchParams(window.location.search).get("utm_source") || "";
+      const qs = new URLSearchParams(window.location.search);
+      const utm = (qs.get("utm_source") || "").toLowerCase();
       const ref = (document.referrer || "").toLowerCase();
-      const src = `${utm} ${ref}`.toLowerCase();
-      if (src.includes("google")) return "google";
-      if (src.includes("instagram")) return "instagram";
-      if (src.includes("tiktok")) return "tiktok";
-      if (ref && !ref.includes(window.location.hostname)) return "direct";
-      return "shop";
+      const src = `${utm} ${ref}`;
+      let detected = "";
+      if (qs.has("gclid") || src.includes("google")) detected = "google";
+      else if (src.includes("instagram") || utm === "ig") detected = "instagram";
+      else if (qs.has("fbclid") || src.includes("facebook") || src.includes("fb.") || utm === "fb" || utm === "meta") detected = "instagram";
+      else if (qs.has("ttclid") || src.includes("tiktok")) detected = "tiktok";
+      else if (ref && !ref.includes(window.location.hostname)) detected = "direct";
+      try {
+        if (detected) {
+          sessionStorage.setItem("cokitomi_channel", detected);
+          return detected;
+        }
+        return sessionStorage.getItem("cokitomi_channel") || "shop";
+      } catch {
+        return detected || "shop";
+      }
     };
     const sendEvent = (eventType) => {
       try {
