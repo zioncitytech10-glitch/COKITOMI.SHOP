@@ -175,10 +175,19 @@
         accessToken = session?.access_token || null;
       }
 
+      let attributionChannel = "shop";
+      let sessionId = "";
+      try {
+        attributionChannel = sessionStorage.getItem("cokitomi_channel") || "shop";
+        sessionId = sessionStorage.getItem("cokitomi_sid") || "";
+      } catch {}
+
       const payload = {
         email: String(formData.get("email") || "").trim(),
         items: bag,
         discountCode: activeDiscountCode || undefined,
+        attributionChannel,
+        sessionId: sessionId || undefined,
         shippingAddress: {
           fullName: String(formData.get("fullName") || "").trim(),
           line1: String(formData.get("line1") || "").trim(),

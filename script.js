@@ -233,6 +233,8 @@
     const sort = document.getElementById("shopSort");
     const params = new URLSearchParams(window.location.search);
     const initialCollection = params.get("collection");
+    const initialQuery = params.get("q");
+    if (initialQuery && search) search.value = initialQuery;
     collectionFilter.innerHTML = `<option value="">All Products</option>${collections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)}</option>`).join("")}`;
     if (initialCollection && collections.some(collection => collection.id === initialCollection)) collectionFilter.value = initialCollection;
 
