@@ -673,13 +673,17 @@ const server = createServer(async (req, res) => {
         });
       }
       if (result.httpStatus === 401) {
+        const failRl = accessGuard.checkRateLimit({ bucket: "admin_auth_fail", subject: clientIp, maxRequests: 10, windowMs: 900_000 });
         void accessGuard.logSecurityEvent({
-          eventType: "admin_auth_denied",
-          severity: "warn",
+          eventType: failRl.allowed ? "admin_auth_denied" : "admin_auth_locked",
+          severity: failRl.allowed ? "warn" : "high",
           rawIp: clientIp,
           route: url.pathname,
-          details: { reason: "unauthorized_overview_attempt" },
+          details: { reason: "unauthorized_overview_attempt", remainingAttempts: failRl.remaining },
         });
+        if (!failRl.allowed) {
+          return send(res, 429, { error: `Too many failed administrator sign-in attempts. Try again in ${failRl.retryAfterSec}s.` });
+        }
       }
 
       return send(res, result.httpStatus, result.body);
@@ -710,13 +714,17 @@ const server = createServer(async (req, res) => {
       const admin = await requireAdmin(req);
 
       if (!admin) {
+        const failRl = accessGuard.checkRateLimit({ bucket: "admin_auth_fail", subject: clientIp, maxRequests: 10, windowMs: 900_000 });
         void accessGuard.logSecurityEvent({
-          eventType: "admin_auth_denied",
-          severity: "warn",
+          eventType: failRl.allowed ? "admin_auth_denied" : "admin_auth_locked",
+          severity: failRl.allowed ? "warn" : "high",
           rawIp: clientIp,
           route: url.pathname,
-          details: { method: req.method },
+          details: { method: req.method, remainingAttempts: failRl.remaining },
         });
+        if (!failRl.allowed) {
+          return send(res, 429, { error: `Too many failed administrator requests. Locked for ${failRl.retryAfterSec}s.` });
+        }
         return send(res, 401, {
           error: "Admin authentication required",
         });

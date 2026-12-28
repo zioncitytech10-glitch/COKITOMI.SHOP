@@ -25,6 +25,17 @@ import {
 (() => {
   "use strict";
 
+  // Prevent clickjacking by refusing to run inside a cross-origin iframe
+  try {
+    if (window.top !== window.self) {
+      window.top.location = window.self.location;
+      return;
+    }
+  } catch {
+    document.documentElement.replaceChildren();
+    return;
+  }
+
   const API_BASE = "https://cokitomi-api.onrender.com";
 
   const authView = document.getElementById("authView");
@@ -879,6 +890,13 @@ import {
     event.preventDefault();
     if (!authClient) return;
 
+    const lockUntil = Number(sessionStorage.getItem("cokitomi_admin_lock_until") || 0);
+    if (lockUntil > Date.now()) {
+      const waitSec = Math.ceil((lockUntil - Date.now()) / 1000);
+      showMessage(`Too many failed attempts. Please wait ${waitSec}s before trying again.`);
+      return;
+    }
+
     resetPasswordVisibility();
     loginButton.disabled = true;
     loginButton.textContent = "Verifying access…";
@@ -899,6 +917,12 @@ import {
       }
 
       if (signInRes.error) {
+        const fails = Number(sessionStorage.getItem("cokitomi_admin_fail_count") || 0) + 1;
+        sessionStorage.setItem("cokitomi_admin_fail_count", String(fails));
+        if (fails >= 5) {
+          sessionStorage.setItem("cokitomi_admin_lock_until", String(Date.now() + 60_000));
+          sessionStorage.setItem("cokitomi_admin_fail_count", "0");
+        }
         const msg = String(signInRes.error.message || "");
         if (/fetch|network/i.test(msg)) {
           throw new Error(
@@ -1755,4 +1779,17 @@ import {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) runRealtimeSync();
   });
+
+  // Auto-lock admin session after 30 minutes of inactivity
+  let lastActivityAt = Date.now();
+  const touchActivity = () => { lastActivityAt = Date.now(); };
+  ["mousemove", "keydown", "click", "scroll", "touchstart"].forEach((evt) => {
+    document.addEventListener(evt, touchActivity, { passive: true });
+  });
+  window.setInterval(() => {
+    if (!adminApi || dashboardView.hidden) return;
+    if (Date.now() - lastActivityAt > 30 * 60_000) {
+      void signOut("Session locked after 30 minutes of inactivity.");
+    }
+  }, 60_000);
 })();
