@@ -801,3 +801,112 @@ body.intro-active{overflow:hidden}
 @media (max-width:600px){
   .brand-logo-img{height:40px}
 }
+
+/* ===== CUSTOMER & PRODUCT REVIEWS ===== */
+.home-reviews-section,
+.product-reviews-section,
+.checkout-reviews-section{
+  max-width:1180px;
+  margin:0 auto;
+}
+.product-reviews-section{
+  padding:42px 0 64px;
+}
+.checkout-reviews-section{
+  margin-top:32px;
+  padding-bottom:56px;
+}
+.reviews-head{
+  margin-bottom:20px;
+}
+.reviews-head h2{
+  font-family:"Playfair Display",Georgia,serif;
+  font-size:clamp(1.5rem,2.6vw,2.1rem);
+  margin:6px 0 0;
+}
+.reviews-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(270px,1fr));
+  gap:16px;
+  margin:18px 0 26px;
+}
+.review-card{
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:16px;
+  padding:18px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.review-card-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.review-stars{
+  color:#d98e87;
+  font-size:1rem;
+  letter-spacing:1.5px;
+}
+.review-occasion{
+  font-size:.75rem;
+  font-weight:600;
+  color:var(--rose-dark);
+  background:var(--cream);
+  padding:4px 10px;
+  border-radius:999px;
+}
+.review-title{
+  margin:0;
+  font-family:"Playfair Display",Georgia,serif;
+  font-size:1.05rem;
+  color:var(--ink);
+}
+.review-body{
+  margin:0;
+  font-size:.9rem;
+  line-height:1.55;
+  color:var(--muted);
+}
+.review-foot{
+  margin-top:auto;
+  padding-top:8px;
+  border-top:1px solid #f4ece8;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  font-size:.82rem;
+}
+.review-prod-link{
+  color:var(--rose-dark);
+  text-decoration:underline;
+  max-width:58%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.review-form-card{
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:18px;
+  padding:22px;
+}
+.review-form-card h3{
+  font-family:"Playfair Display",Georgia,serif;
+  margin:0 0 14px;
+}
+.review-submit-form .checkout-grid{
+  margin-bottom:14px;
+}
+.review-submit-form textarea{
+  width:100%;
+  padding:10px 12px;
+  border:1px solid #dfd2cb;
+  border-radius:10px;
+  background:#fff;
+  font:inherit;
+  resize:vertical;
+}
