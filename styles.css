@@ -910,3 +910,20 @@ body.intro-active{overflow:hidden}
   font:inherit;
   resize:vertical;
 }
+
+/* ===== STABLE STICKY HEADER ON SCROLL (DESKTOP & MOBILE) ===== */
+html, body{
+  overflow-x:clip;
+}
+#siteHeader{
+  position:sticky;
+  top:0;
+  z-index:40;
+  width:100%;
+  background:#fff;
+  box-shadow:0 4px 16px rgba(48,37,34,.06);
+}
+#siteHeader .site-header{
+  position:relative;
+  top:auto;
+}
