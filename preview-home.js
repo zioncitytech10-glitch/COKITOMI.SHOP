@@ -659,7 +659,7 @@
 
       if (/order|track|shipping|delivery|package|arrive|status|return|refund/.test(q)) {
         return {
-          reply: "Here's how we can support your order & delivery: US orders ship within 24–48h with Free US Shipping on orders $75+. You can check your order status anytime in Account → Orders, or email support@cokitomi.shop with your order number for urgent help.",
+          reply: "Here's how we can support your order & delivery: Orders are processed in 1–3 business days and delivered in 7–14 business days (US) or 10–18 business days (international), with Free US Shipping on orders $75+. Check your status anytime in Account → Orders or email support@cokitomi.shop.",
           recommendation: null,
         };
       }

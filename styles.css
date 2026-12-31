@@ -927,3 +927,23 @@ html, body{
   position:relative;
   top:auto;
 }
+
+/* ===== POLICY PAGES ===== */
+.policy-panel{
+  max-width:860px;
+  margin:0 auto 56px;
+  line-height:1.75;
+}
+.policy-panel h2{
+  margin-top:24px;
+}
+.policy-panel h2:first-child{
+  margin-top:0;
+}
+.policy-panel ul{
+  padding-left:20px;
+  color:var(--muted);
+}
+.policy-panel p{
+  color:var(--muted);
+}

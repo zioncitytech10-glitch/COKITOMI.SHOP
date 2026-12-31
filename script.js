@@ -87,9 +87,11 @@
           <p>For every hug that needs sending. ♡</p>
           <nav class="footer-links" aria-label="Footer navigation">
             <a href="shop.html">Shop</a><a href="collections.html">Collections</a><a href="about.html">Our story</a>
+            <a href="shipping-policy.html">Shipping Policy</a><a href="refund-policy.html">Refund Policy</a>
+            <a href="privacy-policy.html">Privacy Policy</a><a href="terms.html">Terms &amp; Conditions</a>
             <a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="account.html">My account</a><a href="cart.html">Shopping bag</a>
           </nav>
-          <small>© <span>${new Date().getFullYear()}</span> COKITOMI.SHOP. All rights reserved.</small>
+          <small>© <span>${new Date().getFullYear()}</span> COKITOMI.SHOP · support@cokitomi.shop · All rights reserved.</small>
           <p class="demo-disclaimer">PriceGuard verified checkout · Free US shipping over $75</p>
         </footer>`;
     }
