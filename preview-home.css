@@ -207,3 +207,29 @@
 @media(max-width:850px){.rewards-shell{grid-template-columns:1fr}}
 @media(max-width:600px){.rewards-tiers{grid-template-columns:1fr}.concierge-fab{right:14px;bottom:14px;padding:11px 16px;font-size:11px}.concierge-panel{left:10px;right:10px;width:auto;bottom:68px;max-height:76dvh}.concierge-reminder-row{grid-template-columns:1fr}}
 
+
+/* ===== HOMEPAGE 5-COLLECTION LIMIT + STAGGERED VIEW MORE ANIMATION ===== */
+.collections-more-row{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:18px;
+  margin-top:26px;
+}
+.collection-card.is-extra-collection{
+  opacity:0;
+  transform:translateY(24px) scale(.97);
+  transition:opacity .48s cubic-bezier(.22,1,.36,1) var(--reveal-delay,0ms),transform .48s cubic-bezier(.22,1,.36,1) var(--reveal-delay,0ms);
+}
+.collection-card.is-extra-collection.is-revealed{
+  opacity:1;
+  transform:translateY(0) scale(1);
+}
+@media (prefers-reduced-motion:reduce){
+  .collection-card.is-extra-collection{
+    transition:none;
+    transform:none;
+    opacity:1;
+  }
+}

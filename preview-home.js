@@ -260,7 +260,12 @@
       pillsHost.append(pill);
 
       const card = document.createElement("article");
-      card.className = `collection-card${index === 0 ? " is-selected" : ""}`;
+      const isExtra = index >= 5;
+      card.className = `collection-card${index === 0 ? " is-selected" : ""}${isExtra ? " is-extra-collection" : ""}`;
+      if (isExtra) {
+        card.hidden = true;
+        card.style.setProperty("--reveal-delay", `${(index - 5) * 75}ms`);
+      }
       card.dataset.collectionId = col.id;
 
       const imgWrap = document.createElement("a");
@@ -299,6 +304,32 @@
 
     selectCollection(selectedId);
 
+    const viewMoreBtn = document.getElementById("viewMoreCollectionsBtn");
+    let showingAllCollections = false;
+    viewMoreBtn?.addEventListener("click", () => {
+      showingAllCollections = !showingAllCollections;
+      viewMoreBtn.setAttribute("aria-expanded", String(showingAllCollections));
+      const extras = [...gridHost.querySelectorAll(".collection-card.is-extra-collection")];
+      if (showingAllCollections) {
+        extras.forEach((card) => {
+          card.hidden = false;
+          card.classList.remove("is-revealed");
+        });
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            extras.forEach((card) => card.classList.add("is-revealed"));
+          });
+        });
+        viewMoreBtn.textContent = "Show Fewer Collections ↑";
+      } else {
+        extras.forEach((card) => {
+          card.classList.remove("is-revealed");
+          card.hidden = true;
+        });
+        viewMoreBtn.textContent = "View More Collections (5 more) ↓";
+      }
+    });
+
     window.addEventListener("cokitomi:products-updated", (event) => {
       if (Array.isArray(event?.detail?.products)) {
         products = event.detail.products;
@@ -312,6 +343,32 @@
           if (img && colObj) img.src = resolveImage(colObj);
         });
         selectCollection(selectedId);
+
+    const viewMoreBtn = document.getElementById("viewMoreCollectionsBtn");
+    let showingAllCollections = false;
+    viewMoreBtn?.addEventListener("click", () => {
+      showingAllCollections = !showingAllCollections;
+      viewMoreBtn.setAttribute("aria-expanded", String(showingAllCollections));
+      const extras = [...gridHost.querySelectorAll(".collection-card.is-extra-collection")];
+      if (showingAllCollections) {
+        extras.forEach((card) => {
+          card.hidden = false;
+          card.classList.remove("is-revealed");
+        });
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            extras.forEach((card) => card.classList.add("is-revealed"));
+          });
+        });
+        viewMoreBtn.textContent = "Show Fewer Collections ↑";
+      } else {
+        extras.forEach((card) => {
+          card.classList.remove("is-revealed");
+          card.hidden = true;
+        });
+        viewMoreBtn.textContent = "View More Collections (5 more) ↓";
+      }
+    });
       }
     });
 
