@@ -32,7 +32,7 @@ services:
       - key: ORDER_FROM_EMAIL
         value: COKITOMI Orders <orders@cokitomi.shop>
       - key: STOREFRONT_BASE_URL
-        value: https://zioncitytech10-glitch.github.io/COKITOMI.SHOP
+        value: https://cokitomi.shop
       - key: CJ_API_KEY
         sync: false
       - key: SUPABASE_URL

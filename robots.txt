@@ -5,4 +5,4 @@ Disallow: /admin/
 Disallow: /aliexpress-callback.html
 Disallow: /marketing-callback.html
 
-Sitemap: https://zioncitytech10-glitch.github.io/COKITOMI.SHOP/sitemap.xml
+Sitemap: https://cokitomi.shop/sitemap.xml

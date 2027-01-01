@@ -15,7 +15,7 @@ export class OrderNotifier {
     alertEmail = "",
     fromEmail = "COKITOMI Orders <orders@cokitomi.shop>",
     webhookUrl = "",
-    storefrontBaseUrl = "https://zioncitytech10-glitch.github.io/COKITOMI.SHOP",
+    storefrontBaseUrl = "https://cokitomi.shop",
   } = {}) {
     this.resendApiKey = String(resendApiKey || "").trim();
     this.alertEmail = String(alertEmail || "").trim();
