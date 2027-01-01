@@ -140,6 +140,31 @@
 
   countrySelect.addEventListener("change", () => { void refreshQuote(); });
 
+  const emailInp = document.getElementById("checkoutEmail");
+  const nameInp = document.getElementById("checkoutFullName");
+  let abandonSentFor = "";
+  const captureAbandoned = () => {
+    const email = String(emailInp?.value || "").trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === abandonSentFor) return;
+    abandonSentFor = email;
+    let sid = "";
+    try { sid = sessionStorage.getItem("cokitomi_sid") || `chk-${Date.now()}`; } catch { sid = `chk-${Date.now()}`; }
+    const subtotal = bag.reduce((s, item) => s + Number(item.qty || 1) * Number((window.COKITOMI_PRODUCTS_LIVE || window.COKITOMI_PRODUCTS || []).find((p) => Number(p.id) === Number(item.id))?.price || 0), 0);
+    fetch(`${API_BASE}/api/checkout/abandon`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: sid,
+        email,
+        customerName: String(nameInp?.value || "").trim(),
+        items: bag,
+        subtotal,
+      }),
+    }).catch(() => {});
+  };
+  emailInp?.addEventListener("blur", captureAbandoned);
+  emailInp?.addEventListener("change", captureAbandoned);
+
   applyDiscountBtn.addEventListener("click", async () => {
     const candidate = discountInput.value.trim().toUpperCase();
     if (!candidate) {

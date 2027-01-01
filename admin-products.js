@@ -270,7 +270,62 @@ function renderInventorySubView(host, products, api, refresh) {
   host.append(wrap);
 }
 
-function renderCollectionsSubView(host, products, navigate) {
+function renderCollectionsSubView(host, products, navigate, api) {
+  const addCard = make("section", "admin-record");
+  addCard.append(make("h3", "", "Add Custom Store Collection"));
+  const colForm = make("form", "admin-toolbar");
+  const slugInp = make("input"); slugInp.name = "id"; slugInp.placeholder = "Collection slug (e.g. graduation-gifts)"; slugInp.required = true;
+  const nameInp = make("input"); nameInp.name = "name"; nameInp.placeholder = "Display name (e.g. Graduation Gifts)"; nameInp.required = true;
+  const addBtn = make("button", "primary-button", "Add Collection"); addBtn.type = "submit";
+  const colNotice = make("p", "admin-notice"); colNotice.setAttribute("role", "status");
+  colForm.append(slugInp, nameInp, addBtn);
+  addCard.append(colForm, colNotice);
+
+  const customList = make("div", "admin-product-list");
+  addCard.append(customList);
+
+  const loadCustomCols = async () => {
+    if (!api) return;
+    try {
+      const res = await api("/api/admin/collections");
+      const cols = res?.collections || [];
+      customList.replaceChildren();
+      for (const c of cols) {
+        const row = make("div", "supplier-variant");
+        row.append(make("strong", "", `${c.name} (${c.id})`));
+        const del = make("button", "quiet-button", "Delete");
+        del.type = "button";
+        del.addEventListener("click", async () => {
+          await api(`/api/admin/collections/${encodeURIComponent(c.id)}`, { method: "DELETE" });
+          await loadCustomCols();
+        });
+        row.append(del);
+        customList.append(row);
+      }
+    } catch {}
+  };
+
+  colForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!api) return;
+    addBtn.disabled = true;
+    try {
+      await api("/api/admin/collections", {
+        method: "POST",
+        body: JSON.stringify({ id: slugInp.value.trim(), name: nameInp.value.trim() }),
+      });
+      colForm.reset();
+      colNotice.textContent = "Collection added.";
+      await loadCustomCols();
+    } catch (err) {
+      colNotice.textContent = err.message;
+    } finally {
+      addBtn.disabled = false;
+    }
+  });
+  void loadCustomCols();
+  host.append(addCard);
+
   let includeInactive = false;
   const toggleLabel = make("label", "admin-checkbox");
   const toggleBox = make("input");
@@ -384,7 +439,7 @@ export async function renderProductsView(host, api, options = {}) {
     }
 
     if (subView === "collections") {
-      renderCollectionsSubView(host, products, navigate);
+      renderCollectionsSubView(host, products, navigate, api);
       return;
     }
 

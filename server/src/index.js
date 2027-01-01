@@ -7,9 +7,10 @@ import { AliExpressDiscovery } from "./aliexpress-discovery.js";
 import { AccessGuard } from "./cse/access-guard.js";
 import { PriceGuard } from "./cse/price-guard.js";
 import { FraudMonitor } from "./cse/fraud-monitor.js";
-import { PayGuard } from "./cse/pay-guard.js";
+import { PayGuard, generatePaymentUid } from "./cse/pay-guard.js";
 import { OrderGuard } from "./cse/order-guard.js";
 import { OrderNotifier } from "./notifier.js";
+import { ParityStore } from "./parity-store.js";
 import { SupabaseService } from "./supabase.js";
 import { runConnectivityDiagnostic } from "./diagnostics.js";
 import { MetaMarketingClient } from "./marketing/meta-client.js";
@@ -88,6 +89,8 @@ const notifier = new OrderNotifier({
   webhookUrl: config.orderAlertWebhookUrl,
   storefrontBaseUrl: config.storefrontBaseUrl,
 });
+
+const parityStore = new ParityStore({ supabase });
 
 const metaMarketing = new MetaMarketingClient({
   appId: config.metaAppId,
@@ -363,6 +366,68 @@ const server = createServer(async (req, res) => {
       return res.end(xml);
     }
 
+    // Public Storefront Settings & Custom Collections
+    if (req.method === "GET" && url.pathname === "/api/storefront/settings") {
+      return send(res, 200, { settings: await parityStore.getSettings() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/storefront/collections") {
+      return send(res, 200, { collections: await parityStore.listCustomCollections() });
+    }
+
+    // Public Abandoned Checkout Email Capture
+    if (req.method === "POST" && url.pathname === "/api/checkout/abandon") {
+      const rl = accessGuard.checkRateLimit({ bucket: "checkout_abandon", subject: clientIp, maxRequests: 30, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many requests" });
+      const body = await readJson(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return send(res, 400, { error: "Valid email required" });
+      }
+      const saved = await parityStore.upsertAbandonedCheckout({
+        sessionId: body.sessionId || `chk-${Date.now()}`,
+        email,
+        customerName: body.customerName || "",
+        items: body.items || [],
+        subtotal: Number(body.subtotal || 0),
+      });
+      return send(res, 200, { ok: true, abandoned: saved });
+    }
+
+    // Public Customer Refund Request + Automated Eligibility Check
+    if (req.method === "POST" && url.pathname === "/api/refunds/request") {
+      const rl = accessGuard.checkRateLimit({ bucket: "refund_request", subject: clientIp, maxRequests: 10, windowMs: 60_000 });
+      if (!rl.allowed) return send(res, 429, { error: "Too many refund requests. Please wait a minute." });
+      const body = await readJson(req);
+      const orderNumber = String(body.orderNumber || "").trim();
+      const email = String(body.email || "").trim().toLowerCase();
+      const reason = String(body.reason || "").trim();
+      if (!orderNumber || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || reason.length < 6) {
+        return send(res, 400, { error: "Please provide your order number, email, and a brief reason (min. 6 characters)." });
+      }
+      let eligibility = "review";
+      let amount = 0;
+      try {
+        const orders = await supabase.listOrders({ limit: 20, offset: 0, search: orderNumber });
+        const match = (orders || []).find((o) => String(o.order_number).toLowerCase() === orderNumber.toLowerCase() && String(o.email || "").toLowerCase() === email);
+        if (match) {
+          amount = Number(match.total || 0);
+          const ageDays = (Date.now() - new Date(match.created_at).getTime()) / 86400000;
+          if (["cancelled", "refunded"].includes(match.status) || ageDays > 30) {
+            eligibility = "ineligible";
+          } else if (["paid", "submitted_to_supplier", "processing", "shipped", "delivered"].includes(match.status) && ageDays <= 30) {
+            eligibility = "eligible";
+          }
+        }
+      } catch {}
+      const claim = await parityStore.createRefundClaim({ order_number: orderNumber, email, reason, eligibility, amount });
+      void notifier.sendAlert({
+        subject: `New Refund Claim (${eligibility.toUpperCase()}): ${orderNumber}`,
+        text: `Order: ${orderNumber}\nEmail: ${email}\nEligibility: ${eligibility}\nReason: ${reason}`,
+        html: `<p><strong>Order:</strong> ${orderNumber}</p><p><strong>Email:</strong> ${email}</p><p><strong>Eligibility:</strong> ${eligibility}</p><p><strong>Reason:</strong> ${reason}</p>`,
+      });
+      return send(res, 200, { claim });
+    }
+
     // PriceGuard + FraudMonitor + OrderGuard Reservation + PayGuard Session
     if (req.method === "POST" && url.pathname === "/api/checkout/session") {
       const rl = accessGuard.checkRateLimit({ bucket: "checkout_session", subject: clientIp, maxRequests: 12, windowMs: 60_000 });
@@ -441,10 +506,20 @@ const server = createServer(async (req, res) => {
       }
 
       if (!payGuard.isConfigured()) {
+        const paymentUid = generatePaymentUid();
+        parityStore.recordPaymentEvent({
+          paymentUid,
+          orderNumber: sessionRow?.id || null,
+          status: "processing",
+          amount: quote.total,
+          currency: quote.currency,
+          idempotencyKey: `cokitomi-checkout-${sessionRow?.id || paymentUid}`,
+        });
         return send(res, 503, {
           error: "Checkout quote and 20-minute stock reservation succeeded, but live card capture is awaiting Stripe gateway credentials.",
           code: "PAYMENT_PROVIDER_NOT_CONFIGURED",
           checkoutSessionId: sessionRow?.id || null,
+          paymentUid,
           quote: {
             currency: quote.currency,
             subtotal: quote.subtotal,
@@ -456,9 +531,19 @@ const server = createServer(async (req, res) => {
         });
       }
 
+      const paymentUid = generatePaymentUid();
       const stripeCheckout = await payGuard.createStripeCheckoutForSession(sessionRow);
+      parityStore.recordPaymentEvent({
+        paymentUid,
+        orderNumber: sessionRow.id,
+        status: "processing",
+        amount: quote.total,
+        currency: quote.currency,
+        idempotencyKey: `cokitomi-checkout-${sessionRow.id}`,
+      });
       return send(res, 200, {
         checkoutSessionId: sessionRow.id,
+        paymentUid,
         checkoutUrl: stripeCheckout.checkoutUrl,
         provider: stripeCheckout.provider,
       });
@@ -472,12 +557,22 @@ const server = createServer(async (req, res) => {
       const raw = await readRawBody(req, 64 * 1024);
       const outcome = await payGuard.handleStripeWebhook(raw, signature);
       if (outcome.processed && outcome.order) {
+        const paidUid = generatePaymentUid();
+        parityStore.recordPaymentEvent({
+          paymentUid: paidUid,
+          orderNumber: outcome.order.order_number,
+          status: "paid",
+          amount: outcome.order.total,
+          currency: outcome.order.currency,
+          idempotencyKey: outcome.order.payment_reference || paidUid,
+        });
+        void parityStore.markRecoveredByEmail(outcome.order.email);
         void accessGuard.logSecurityEvent({
           eventType: "payguard_order_paid",
           severity: "info",
           orderId: outcome.order.id,
           route: url.pathname,
-          details: { orderNumber: outcome.order.order_number, total: Number(outcome.order.total) },
+          details: { orderNumber: outcome.order.order_number, paymentUid: paidUid, total: Number(outcome.order.total) },
         });
         void notifier.notifyOrderEvent({ kind: "paid_sale", order: outcome.order });
 
@@ -1038,7 +1133,148 @@ const server = createServer(async (req, res) => {
       const expenseMatch = url.pathname.match(/^\/api\/admin\/finance\/expenses\/(\d+)$/);
       if (req.method === "DELETE" && expenseMatch) {
         const deleted = await supabase.deleteBusinessExpense(expenseMatch[1]);
-        return deleted ? send(res, 200, { deleted: true, id: deleted.id }) : send(res, 404, { error: "Expense not found" });
+        return deleted ? send(res, 200, { deleted: true }) : send(res, 404, { error: "Expense not found" });
+      }
+
+      // ---- Refunds & Claims ----
+      if (req.method === "GET" && url.pathname === "/api/admin/refunds") {
+        return send(res, 200, { claims: await parityStore.listRefundClaims() });
+      }
+      const refundMatch = url.pathname.match(/^\/api\/admin\/refunds\/(\d+)$/);
+      if (req.method === "PATCH" && refundMatch) {
+        const body = await readJson(req);
+        const status = body.status;
+        if (!["approved", "rejected", "pending"].includes(status)) {
+          return send(res, 400, { error: "Invalid claim status" });
+        }
+        const claims = await parityStore.listRefundClaims();
+        const existingClaim = claims.find((c) => Number(c.id) === Number(refundMatch[1]));
+        if (!existingClaim) return send(res, 404, { error: "Refund claim not found" });
+
+        let stripeRefundId = null;
+        if (status === "approved") {
+          try {
+            const orders = await supabase.listOrders({ limit: 20, offset: 0, search: existingClaim.order_number });
+            const order = (orders || []).find((o) => String(o.order_number).toLowerCase() === String(existingClaim.order_number).toLowerCase());
+            if (order) {
+              if (order.payment_reference && payGuard.isConfigured()) {
+                const sr = await payGuard.createStripeRefund({
+                  paymentIntentId: order.payment_reference,
+                  amount: existingClaim.amount || order.total,
+                  idempotencyKey: `cokitomi-refund-${existingClaim.id}`,
+                });
+                if (sr.refunded) stripeRefundId = sr.refundId;
+              }
+              await orderGuard.updateOrderByAdmin(order.id, { status: "refunded" }).catch(() => {});
+            }
+          } catch {}
+        }
+
+        const updated = await parityStore.updateRefundClaim(refundMatch[1], {
+          status,
+          stripe_refund_id: stripeRefundId || existingClaim.stripe_refund_id || null,
+          admin_note: typeof body.admin_note === "string" ? body.admin_note.trim().slice(0, 300) : null,
+        });
+        if (status === "approved" || status === "rejected") {
+          void notifier.sendAlert({
+            subject: `COKITOMI Refund ${status === "approved" ? "Approved" : "Update"}: ${existingClaim.order_number}`,
+            text: `Order ${existingClaim.order_number} refund claim has been ${status}.${stripeRefundId ? ` Stripe Refund: ${stripeRefundId}` : ""}`,
+            html: `<p>Your refund claim for order <strong>${existingClaim.order_number}</strong> has been <strong>${status}</strong>.</p>${stripeRefundId ? `<p>Stripe Refund ID: ${stripeRefundId}</p>` : ""}`,
+          });
+        }
+        return send(res, 200, { claim: updated });
+      }
+
+      // ---- Abandoned Checkout Alerts & Recovery ----
+      if (req.method === "GET" && url.pathname === "/api/admin/checkout-alerts") {
+        return send(res, 200, { alerts: await parityStore.listAbandonedCheckouts() });
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/checkout-alerts/notify-all") {
+        const list = (await parityStore.listAbandonedCheckouts()).filter((a) => a.status === "open");
+        let sentCount = 0;
+        const recoverUrl = `${config.storefrontBaseUrl.replace(/\/$/, "")}/cart.html?recover=1`;
+        for (const a of list) {
+          const out = await notifier.sendAlert({
+            subject: "You left a thoughtful COKITOMI gift in your bag ♡",
+            text: `Hi ${a.customer_name || "there"}, your COKITOMI gift bag ($${Number(a.subtotal || 0).toFixed(2)}) is waiting: ${recoverUrl}`,
+            html: `<p>Hi ${a.customer_name || "there"}, your COKITOMI gift bag ($${Number(a.subtotal || 0).toFixed(2)}) is waiting for you.</p><p><a href="${recoverUrl}">Return to your bag →</a></p>`,
+          });
+          await parityStore.markAbandonedStatus(a.session_id, "notified", { notified_at: new Date().toISOString() });
+          if (out.emailSent) sentCount += 1;
+        }
+        return send(res, 200, { processed: list.length, sentCount });
+      }
+      const abandonNotifyMatch = url.pathname.match(/^\/api\/admin\/checkout-alerts\/([^/]+)\/notify$/);
+      if (req.method === "POST" && abandonNotifyMatch) {
+        const sid = decodeURIComponent(abandonNotifyMatch[1]);
+        const list = await parityStore.listAbandonedCheckouts();
+        const item = list.find((a) => a.session_id === sid);
+        if (!item) return send(res, 404, { error: "Checkout alert not found" });
+        const recoverUrl = `${config.storefrontBaseUrl.replace(/\/$/, "")}/cart.html?recover=1`;
+        const out = await notifier.sendAlert({
+          subject: "You left a thoughtful COKITOMI gift in your bag ♡",
+          text: `Hi ${item.customer_name || "there"}, your COKITOMI gift bag ($${Number(item.subtotal || 0).toFixed(2)}) is waiting: ${recoverUrl}`,
+          html: `<p>Hi ${item.customer_name || "there"}, your COKITOMI gift bag ($${Number(item.subtotal || 0).toFixed(2)}) is waiting for you.</p><p><a href="${recoverUrl}">Return to your bag →</a></p>`,
+        });
+        const updated = await parityStore.markAbandonedStatus(sid, "notified", { notified_at: new Date().toISOString() });
+        return send(res, 200, { alert: updated, emailSent: out.emailSent, reason: out.skippedReason || null });
+      }
+
+      // ---- Payment UID Audit Stream ----
+      if (req.method === "GET" && url.pathname === "/api/admin/payment-audit") {
+        return send(res, 200, { events: parityStore.listPaymentAudit() });
+      }
+
+      // ---- Live Storefront Settings Editor ----
+      if (req.method === "PATCH" && url.pathname === "/api/admin/storefront/settings") {
+        const body = await readJson(req);
+        const settings = await parityStore.updateSettings(body);
+        return send(res, 200, { settings });
+      }
+
+      // ---- Collections Manager ----
+      if (req.method === "GET" && url.pathname === "/api/admin/collections") {
+        return send(res, 200, { collections: await parityStore.listCustomCollections() });
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/collections") {
+        const body = await readJson(req);
+        const created = await parityStore.createCustomCollection(body);
+        return send(res, 201, { collection: created });
+      }
+      const colDelMatch = url.pathname.match(/^\/api\/admin\/collections\/([a-z0-9-]+)$/i);
+      if (req.method === "DELETE" && colDelMatch) {
+        return send(res, 200, await parityStore.deleteCustomCollection(colDelMatch[1]));
+      }
+
+      // ---- Developer Team Access & Installed Apps ----
+      if (req.method === "GET" && url.pathname === "/api/admin/team") {
+        return send(res, 200, { members: await parityStore.listTeamMembers() });
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/team") {
+        const body = await readJson(req);
+        const member = await parityStore.upsertTeamMember(body);
+        return send(res, 201, { member });
+      }
+      const teamMatch = url.pathname.match(/^\/api\/admin\/team\/(\d+)$/);
+      if (req.method === "PATCH" && teamMatch) {
+        const body = await readJson(req);
+        const member = await parityStore.toggleTeamMember(teamMatch[1], body.is_active);
+        return member ? send(res, 200, { member }) : send(res, 404, { error: "Team member not found" });
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/admin/apps") {
+        return send(res, 200, { apps: parityStore.listInstalledApps() });
+      }
+      if (req.method === "POST" && url.pathname === "/api/admin/apps") {
+        const body = await readJson(req);
+        const app = parityStore.addInstalledApp(body);
+        return send(res, 201, { app });
+      }
+      const appMatch = url.pathname.match(/^\/api\/admin\/apps\/([a-z0-9_]+)$/i);
+      if (req.method === "PATCH" && appMatch) {
+        const body = await readJson(req);
+        const app = parityStore.toggleInstalledApp(appMatch[1], body.enabled);
+        return app ? send(res, 200, { app }) : send(res, 404, { error: "App not found" });
       }
 
       // Analytics Summary
@@ -1598,6 +1834,28 @@ server.listen(
       }, SIX_HOURS_MS);
       if (typeof timer.unref === "function") timer.unref();
     }
+
+    // Scheduled 30-minute abandoned checkout auto-sweep
+    const THIRTY_MIN_MS = 30 * 60 * 1000;
+    const sweepTimer = setInterval(() => {
+      void (async () => {
+        const now = Date.now();
+        const recoverUrl = `${config.storefrontBaseUrl.replace(/\/$/, "")}/cart.html?recover=1`;
+        const open = (await parityStore.listAbandonedCheckouts()).filter((a) => {
+          const age = now - new Date(a.updated_at || a.created_at).getTime();
+          return a.status === "open" && age >= THIRTY_MIN_MS;
+        });
+        for (const item of open) {
+          await notifier.sendAlert({
+            subject: "You left a thoughtful COKITOMI gift in your bag ♡",
+            text: `Your COKITOMI gift bag ($${Number(item.subtotal || 0).toFixed(2)}) is waiting: ${recoverUrl}`,
+            html: `<p>Your COKITOMI gift bag ($${Number(item.subtotal || 0).toFixed(2)}) is waiting.</p><p><a href="${recoverUrl}">Return to your bag →</a></p>`,
+          }).catch(() => {});
+          await parityStore.markAbandonedStatus(item.session_id, "notified", { notified_at: new Date().toISOString() });
+        }
+      })().catch(() => {});
+    }, THIRTY_MIN_MS);
+    if (typeof sweepTimer.unref === "function") sweepTimer.unref();
   },
 );
 

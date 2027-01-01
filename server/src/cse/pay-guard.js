@@ -27,6 +27,11 @@ export function verifyStripeWebhookSignature(rawBody, signatureHeader, webhookSe
   });
 }
 
+export function generatePaymentUid(now = new Date()) {
+  const ymd = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}`;
+  return `PAY-${ymd}-${randomBytes(4).toString("hex").toUpperCase()}`;
+}
+
 export function generateOrderNumber(now = new Date()) {
   const y = now.getUTCFullYear();
   const m = String(now.getUTCMonth() + 1).padStart(2, "0");
@@ -54,6 +59,39 @@ export class PayGuard {
 
   isConfigured() {
     return Boolean(this.stripeSecretKey && this.stripeWebhookSecret);
+  }
+
+  async createStripeRefund({ paymentIntentId, amount = null, reason = "requested_by_customer", idempotencyKey = "" } = {}) {
+    if (!this.stripeSecretKey) {
+      return { refunded: false, reason: "Stripe key not configured" };
+    }
+    const pi = String(paymentIntentId || "").trim();
+    if (!pi) {
+      return { refunded: false, reason: "Missing Stripe payment reference" };
+    }
+    const params = new URLSearchParams();
+    params.set("payment_intent", pi);
+    if (amount && Number(amount) > 0) {
+      params.set("amount", String(Math.round(Number(amount) * 100)));
+    }
+    if (["duplicate", "fraudulent", "requested_by_customer"].includes(reason)) {
+      params.set("reason", reason);
+    }
+    const res = await this.fetchImpl(`${STRIPE_API_BASE}/refunds`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.stripeSecretKey}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      },
+      body: params.toString(),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.id) {
+      return { refunded: false, reason: data?.error?.message || `Stripe refund HTTP ${res.status}` };
+    }
+    return { refunded: true, refundId: data.id, status: data.status };
   }
 
   async createStripeCheckoutForSession(checkoutSession, { successUrl, cancelUrl } = {}) {

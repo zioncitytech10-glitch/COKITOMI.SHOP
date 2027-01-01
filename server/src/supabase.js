@@ -179,6 +179,10 @@ export class SupabaseService {
     }
   }
 
+  async rest(path, options = {}) {
+    return this.#db(path, options);
+  }
+
   async saveRecommendations(rows) {
     if (!Array.isArray(rows)) throw new TypeError("recommendation rows must be an array");
     if (!rows.length) {

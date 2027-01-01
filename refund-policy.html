@@ -46,6 +46,24 @@
         <li><strong>Return Shipping:</strong> Free for damaged/incorrect items; for preference returns, the customer covers return postage.</li>
         <li><strong>Processing Time:</strong> Approved refunds are issued to your original payment method within <strong>5–7 business days</strong> after inspection.</li>
       </ul>
+
+      <h2>5. Submit a Return or Refund Request</h2>
+      <form id="refundRequestForm" class="checkout-grid">
+        <label class="checkout-field">
+          <span>Order Number</span>
+          <input name="orderNumber" type="text" placeholder="e.g. COK-20261229-A1B2C3" required>
+        </label>
+        <label class="checkout-field">
+          <span>Order Email</span>
+          <input name="email" type="email" placeholder="you@example.com" required>
+        </label>
+        <label class="checkout-field checkout-field-full">
+          <span>Reason for Return or Refund</span>
+          <input name="reason" type="text" minlength="6" placeholder="Describe the issue or reason…" required>
+        </label>
+        <button class="button button-dark checkout-field-full" type="submit">Submit Refund Claim</button>
+      </form>
+      <p id="refundRequestStatus" class="checkout-note" role="status" aria-live="polite"></p>
     </section>
   </main>
 
@@ -56,5 +74,6 @@
   <script src="supabase-client.js"></script>
   <script src="products.js"></script>
   <script src="script.js"></script>
+  <script src="refunds.js"></script>
 </body>
 </html>

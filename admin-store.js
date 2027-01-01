@@ -14,7 +14,7 @@ const STOREFRONT_PAGES = [
   { file: "agent-guide.html", label: "AI Agent Guide (agent-guide.html)", desc: "Machine-readable public catalog for AI bots & owners" },
 ];
 
-export async function renderOnlineStoreView(host, navigate) {
+export async function renderOnlineStoreView(host, navigate, api = null) {
   host.replaceChildren(
     make("h2", "section-title", "Online Store — Preview & Settings"),
     make(
@@ -85,6 +85,24 @@ export async function renderOnlineStoreView(host, navigate) {
   try {
     saved = JSON.parse(localStorage.getItem("cokitomi_storefront_info") || "{}");
   } catch {}
+  if (api) {
+    try {
+      const liveRes = await fetch("https://cokitomi-api.onrender.com/api/storefront/settings");
+      const liveJson = await liveRes.json().catch(() => ({}));
+      if (liveJson?.settings) {
+        saved = {
+          ...saved,
+          storeName: liveJson.settings.brand_name,
+          announcementText: liveJson.settings.announcement_text,
+          freeShippingThreshold: liveJson.settings.free_shipping_threshold,
+          supportEmail: liveJson.settings.support_email,
+          deliveryWindow: liveJson.settings.delivery_window,
+          heroTitle: liveJson.settings.hero_title,
+          heroSubtitle: liveJson.settings.hero_subtitle,
+        };
+      }
+    } catch {}
+  }
 
   const form = make("form", "admin-edit-form");
   const addField = (name, label, defaultVal, type = "text") => {
@@ -111,15 +129,35 @@ export async function renderOnlineStoreView(host, navigate) {
   saveNotice.setAttribute("role", "status");
   form.append(saveBtn, saveNotice);
 
-  form.addEventListener("submit", (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
     const payload = Object.fromEntries(fd.entries());
     try {
       localStorage.setItem("cokitomi_storefront_info", JSON.stringify(payload));
+    } catch {}
+    if (api) {
+      saveBtn.disabled = true;
+      saveNotice.textContent = "Publishing live storefront settings…";
+      try {
+        await api("/api/admin/storefront/settings", {
+          method: "PATCH",
+          body: JSON.stringify({
+            brand_name: payload.storeName,
+            announcement_text: payload.announcementText,
+            free_shipping_threshold: Number(payload.freeShippingThreshold || 75),
+            support_email: payload.supportEmail,
+            hero_subtitle: payload.seoDescription,
+          }),
+        });
+        saveNotice.textContent = "Live storefront settings published!";
+      } catch (err) {
+        saveNotice.textContent = err.message;
+      } finally {
+        saveBtn.disabled = false;
+      }
+    } else {
       saveNotice.textContent = "Storefront info saved locally.";
-    } catch {
-      saveNotice.textContent = "Unable to save locally.";
     }
   });
 

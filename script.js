@@ -811,4 +811,18 @@
   }
 
   initStorefrontTraffic();
+
+  // Apply live storefront settings from Admin -> Online Store
+  fetch("https://cokitomi-api.onrender.com/api/storefront/settings")
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      const s = data?.settings;
+      if (!s) return;
+      const ann = document.querySelector(".announcement");
+      if (ann) {
+        if (s.announcement_enabled === false) ann.hidden = true;
+        else if (s.announcement_text) ann.textContent = s.announcement_text;
+      }
+    })
+    .catch(() => {});
 })();

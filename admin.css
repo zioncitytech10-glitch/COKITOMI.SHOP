@@ -3228,3 +3228,59 @@ select{
     -webkit-overflow-scrolling:touch;
   }
 }
+
+/* ===== LIVE MOVEMENT TICKER BAR & 3D ROTATING GLOBE ===== */
+.live-ticker-bar{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(145px,1fr));
+  gap:10px;
+  padding:12px 16px;
+  margin-bottom:18px;
+  border-radius:14px;
+  background:#1f1715;
+  color:#fff8f5;
+}
+.live-ticker-item{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.live-ticker-label{
+  font-size:11px;
+  color:#d7c3bb;
+  text-transform:uppercase;
+  letter-spacing:.05em;
+}
+.live-ticker-val{
+  font-size:15px;
+  font-weight:700;
+  color:#fff;
+}
+.globe-viz-card{
+  margin-top:18px;
+}
+.globe-layout{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:24px;
+}
+.globe-canvas{
+  flex:none;
+  display:block;
+}
+.globe-regions-list{
+  flex:1 1 220px;
+  display:grid;
+  gap:8px;
+}
+.globe-region-row{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:8px 12px;
+  border-radius:10px;
+  background:#fcfaf9;
+  border:1px solid #eadfd9;
+  font-size:13px;
+}

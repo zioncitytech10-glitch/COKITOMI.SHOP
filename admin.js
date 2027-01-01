@@ -7,7 +7,9 @@ import { renderMarketingView } from "./admin-marketing.js?v=20261219-ui7";
 import { renderAnalyticsView } from "./admin-analytics.js?v=20261219-ui7";
 import { renderFinanceView } from "./admin-finance.js?v=20261219-ui7";
 import { renderDiscountsView } from "./admin-discounts.js?v=20261219-ui7";
-import { renderOnlineStoreView } from "./admin-store.js?v=20261220-ui8";
+import { renderOnlineStoreView } from "./admin-store.js?v=20270101-1";
+import { renderRefundsView } from "./admin-refunds.js?v=20270101-1";
+import { renderCheckoutAlertsView } from "./admin-alerts.js?v=20270101-1";
 import {
   renderSparklineKpiCard,
   renderSalesLineChart,
@@ -20,7 +22,9 @@ import {
   renderGroupedBarChart,
   renderDonutChart,
   renderHorizontalProductBars,
-} from "./admin-charts.js?v=20261219-ui7";
+  renderLiveTickerBar,
+  renderRotatingGlobeCard,
+} from "./admin-charts.js?v=20270101-1";
 
 (() => {
   "use strict";
@@ -333,6 +337,9 @@ import {
     { label: "Products — Inventory & Stock Levels", group: "Products", route: "#/products/inventory" },
     { label: "Products — Collections", group: "Products", route: "#/products/collections" },
     { label: "Suppliers — AliExpress & Margin Research", group: "Products", route: "#/supplier" },
+    { label: "Refunds & Claims — Approvals", group: "Operations", route: "#/refunds" },
+    { label: "Checkout Alerts — Abandoned Recovery", group: "Operations", route: "#/checkout-alerts" },
+    { label: "Online Store — Live Preview & Editor", group: "Channels", route: "#/online-store" },
     { label: "Customers — Profiles & Order History", group: "Pages", route: "#/customers" },
     { label: "Analytics — Overview & KPIs", group: "Analytics", route: "#/analytics" },
     { label: "Analytics — Conversion Funnel", group: "Analytics", route: "#/analytics/funnel" },
@@ -483,6 +490,17 @@ import {
     const ordPoints = (overview.salesTrends?.daily || []).slice(-8).map((r) => Number(r.orders) || 0);
     const zeroPoints = [0, 0, 0, 0, 0, 0, 0, 0];
     const activeCountNum = Number(overview.catalogue?.active?.value ?? 0);
+    const wtTicker = overview.websiteTraffic || {};
+
+    overviewContent.append(
+      renderLiveTickerBar({
+        sessions: Number(wtTicker.totalSessions ?? 0),
+        pageViews: Number(wtTicker.pageViews ?? 0),
+        revenue: revenueAvailable ? formatMoney(overview.revenue.value, overview.revenue.currency || "USD") : "$0.00",
+        activeSkus: activeCountNum,
+        freeShipping: "$75+",
+      })
+    );
 
     kpiGrid.append(
       renderSparklineKpiCard({
@@ -697,6 +715,12 @@ import {
       })
     );
     overviewContent.append(bottomVizGrid);
+    overviewContent.append(
+      renderRotatingGlobeCard({
+        title: "Worldwide Live Reach (3D Globe)",
+        geoRegions: wt.topLocations || [],
+      })
+    );
 
     // 4. Best-Selling Products & Low-Stock Alerts
     const twoCol = createElement("div", "two-col-grid");
@@ -1728,7 +1752,13 @@ import {
       return renderDiscountsView(overviewContent, adminApi);
     }
     if (section === "online-store") {
-      return renderOnlineStoreView(overviewContent, navigate);
+      return renderOnlineStoreView(overviewContent, navigate, adminApi);
+    }
+    if (section === "refunds") {
+      return renderRefundsView(overviewContent, adminApi);
+    }
+    if (section === "checkout-alerts") {
+      return renderCheckoutAlertsView(overviewContent, adminApi);
     }
     if (section === "security") {
       return renderSecurityView(overviewContent, adminApi);

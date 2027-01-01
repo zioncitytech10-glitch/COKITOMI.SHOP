@@ -94,6 +94,122 @@ export async function renderSecurityView(host, api) {
       intCard.append(testEmailBtn, testEmailStatus);
 
       statusHost.append(cseCard, intCard);
+
+      // Installed Apps & Integrations (Pause / Enable + Add App)
+      const appsCard = make("section", "admin-record");
+      appsCard.append(make("h3", "", "Installed Apps & Integrations"));
+      const appsList = make("div", "admin-product-list");
+      const addAppForm = make("form", "admin-toolbar");
+      const appNameInp = make("input"); appNameInp.placeholder = "New integration / app name"; appNameInp.required = true;
+      const appCatInp = make("input"); appCatInp.placeholder = "Category (e.g. Analytics)";
+      const addAppBtn = make("button", "quiet-button", "+ Add App"); addAppBtn.type = "submit";
+      addAppForm.append(appNameInp, appCatInp, addAppBtn);
+      appsCard.append(addAppForm, appsList);
+      statusHost.append(appsCard);
+
+      const loadApps = async () => {
+        const appRes = await api("/api/admin/apps").catch(() => ({ apps: [] }));
+        appsList.replaceChildren();
+        for (const a of appRes?.apps || []) {
+          const row = make("div", "supplier-variant");
+          const info = make("div", "");
+          info.append(make("strong", "", `${a.name} (${a.category})`), make("p", "record-meta", `Status: ${a.status}`));
+          const tog = make("button", "quiet-button", a.enabled ? "Pause" : "Enable");
+          tog.type = "button";
+          tog.addEventListener("click", async () => {
+            await api(`/api/admin/apps/${encodeURIComponent(a.key)}`, {
+              method: "PATCH",
+              body: JSON.stringify({ enabled: !a.enabled }),
+            });
+            await loadApps();
+          });
+          row.append(info, tog);
+          appsList.append(row);
+        }
+      };
+      addAppForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await api("/api/admin/apps", {
+          method: "POST",
+          body: JSON.stringify({ name: appNameInp.value.trim(), category: appCatInp.value.trim() || "Custom" }),
+        });
+        addAppForm.reset();
+        await loadApps();
+      });
+      await loadApps();
+
+      // Developer Access & Granular Permissions
+      const teamCard = make("section", "admin-record");
+      teamCard.append(make("h3", "", "Developer Access & Granular Permissions"));
+      const teamForm = make("form", "admin-toolbar");
+      const devEmail = make("input"); devEmail.type = "email"; devEmail.placeholder = "developer@cokitomi.shop"; devEmail.required = true;
+      const devPerms = make("input"); devPerms.value = "store_editor,products,orders,analytics,checkout_alerts,customers"; devPerms.setAttribute("aria-label", "Permissions");
+      const devBtn = make("button", "primary-button", "Grant Access"); devBtn.type = "submit";
+      teamForm.append(devEmail, devPerms, devBtn);
+      const teamList = make("div", "admin-product-list");
+      teamCard.append(teamForm, teamList);
+      statusHost.append(teamCard);
+
+      const loadTeam = async () => {
+        const tr = await api("/api/admin/team").catch(() => ({ members: [] }));
+        teamList.replaceChildren();
+        const rows = tr?.members || [];
+        if (!rows.length) {
+          teamList.append(make("p", "muted", "Only the primary store owner currently has access."));
+          return;
+        }
+        for (const m of rows) {
+          const row = make("div", "supplier-variant");
+          const info = make("div", "");
+          info.append(
+            make("strong", "", `${m.email} (${m.role})`),
+            make("p", "record-meta", `Permissions: ${(m.permissions || []).join(", ")} · ${m.is_active ? "Active" : "Revoked"}`)
+          );
+          const btn = make("button", "quiet-button", m.is_active ? "Revoke" : "Restore");
+          btn.type = "button";
+          btn.addEventListener("click", async () => {
+            await api(`/api/admin/team/${m.id}`, { method: "PATCH", body: JSON.stringify({ is_active: !m.is_active }) });
+            await loadTeam();
+          });
+          row.append(info, btn);
+          teamList.append(row);
+        }
+      };
+      teamForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await api("/api/admin/team", {
+          method: "POST",
+          body: JSON.stringify({
+            email: devEmail.value.trim(),
+            role: "developer",
+            permissions: devPerms.value.split(",").map((s) => s.trim()).filter(Boolean),
+          }),
+        });
+        devEmail.value = "";
+        await loadTeam();
+      });
+      await loadTeam();
+
+      // Payment UID Audit Stream
+      const payAuditCard = make("section", "admin-record");
+      payAuditCard.append(make("h3", "", "Payment UID Audit Stream"));
+      const payRes = await api("/api/admin/payment-audit").catch(() => ({ events: [] }));
+      const payEvents = payRes?.events || [];
+      if (!payEvents.length) {
+        payAuditCard.append(make("p", "muted", "No checkout Payment UIDs generated yet."));
+      } else {
+        const list = make("div", "admin-product-list");
+        for (const ev of payEvents.slice(0, 12)) {
+          const row = make("div", "supplier-variant");
+          row.append(
+            make("strong", "", `${ev.paymentUid} · ${ev.status.toUpperCase()}`),
+            make("span", "record-meta", `$${Number(ev.amount || 0).toFixed(2)} ${ev.currency || "USD"} · ${new Date(ev.createdAt).toLocaleString()}`)
+          );
+          list.append(row);
+        }
+        payAuditCard.append(list);
+      }
+      statusHost.append(payAuditCard);
     } catch (err) {
       statusHost.replaceChildren(make("p", "admin-notice", err.message));
     }

@@ -1000,3 +1000,119 @@ export function renderHorizontalProductBars({
   card.append(list);
   return card;
 }
+
+
+export function renderLiveTickerBar({ sessions = 0, pageViews = 0, revenue = "$0.00", activeSkus = 0, freeShipping = "$75+" } = {}) {
+  const bar = el("div", "live-ticker-bar");
+  bar.setAttribute("role", "status");
+  for (const [label, val] of [
+    ["Live Sessions (7d)", formatNumber(sessions)],
+    ["Page Views", formatNumber(pageViews)],
+    ["Verified Revenue", String(revenue)],
+    ["Active SKUs", formatNumber(activeSkus)],
+    ["Free US Shipping", String(freeShipping)],
+  ]) {
+    const item = el("div", "live-ticker-item");
+    item.append(el("span", "live-ticker-label", label), el("strong", "live-ticker-val", val));
+    bar.append(item);
+  }
+  return bar;
+}
+
+export function renderRotatingGlobeCard({ title = "Worldwide Live Reach", geoRegions = [] } = {}) {
+  const card = el("article", "viz-card globe-viz-card");
+  card.append(el("h3", "viz-card-title", title));
+
+  const wrap = el("div", "globe-layout");
+  const canvas = document.createElement("canvas");
+  canvas.id = "globeCanvas";
+  canvas.width = 220;
+  canvas.height = 220;
+  canvas.className = "globe-canvas";
+  canvas.setAttribute("aria-label", "3D rotating worldwide visitor globe");
+
+  const list = el("div", "globe-regions-list");
+  const regions = Array.isArray(geoRegions) && geoRegions.length
+    ? geoRegions
+    : [
+        { country: "United States", count: 0 },
+        { country: "Canada", count: 0 },
+        { country: "United Kingdom", count: 0 },
+      ];
+  for (const r of regions.slice(0, 6)) {
+    const row = el("div", "globe-region-row");
+    row.append(el("span", "", r.country || "Unknown"), el("strong", "", `${formatNumber(r.count || 0)} visits`));
+    list.append(row);
+  }
+
+  wrap.append(canvas, list);
+  card.append(wrap);
+
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    let angle = 0;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const dots = [
+      { lat: 0.65, lon: -1.7 }, // US
+      { lat: 0.9, lon: -1.8 },  // CA
+      { lat: 0.9, lon: 0.0 },   // UK
+      { lat: 0.85, lon: 0.2 },  // EU
+      { lat: -0.45, lon: 2.3 }, // AU
+    ];
+    const draw = () => {
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const r = 84;
+      ctx.clearRect(0, 0, w, h);
+
+      const grad = ctx.createRadialGradient(cx - 24, cy - 24, 12, cx, cy, r);
+      grad.addColorStop(0, "#fff8f5");
+      grad.addColorStop(1, "#f1dfd9");
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = "#d98e87";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Latitude rings
+      ctx.strokeStyle = "rgba(185,109,104,0.28)";
+      ctx.lineWidth = 1;
+      for (const latOff of [-0.55, 0, 0.55]) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + latOff * r * 0.85, r * Math.cos(latOff), r * 0.22 * Math.cos(latOff), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Rotating meridians
+      for (let i = 0; i < 4; i++) {
+        const a = angle + (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.abs(Math.cos(a)) * r, r, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Active region markers
+      for (const d of dots) {
+        const lon = d.lon + angle;
+        const z = Math.cos(d.lat) * Math.cos(lon);
+        if (z > 0) {
+          const x = cx + r * Math.cos(d.lat) * Math.sin(lon);
+          const y = cy - r * Math.sin(d.lat);
+          ctx.beginPath();
+          ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+          ctx.fillStyle = "#b96d68";
+          ctx.fill();
+        }
+      }
+      if (!reduced && document.body.contains(canvas)) {
+        angle += 0.012;
+        window.requestAnimationFrame(draw);
+      }
+    };
+    draw();
+  }
+
+  return card;
+}
