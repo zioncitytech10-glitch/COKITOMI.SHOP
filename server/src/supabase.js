@@ -85,6 +85,27 @@ export class SupabaseService {
     return user?.id ? { id: user.id, email: user.email || null } : null;
   }
 
+  async updateAuthUserPassword(userId, newPassword) {
+    const isModernApiKey =
+      this.serviceRoleKey.startsWith("sb_secret_") ||
+      this.serviceRoleKey.startsWith("sb_publishable_");
+    const response = await this.fetchImpl(`${this.url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      headers: {
+        apikey: this.serviceRoleKey,
+        ...(!isModernApiKey ? { Authorization: `Bearer ${this.serviceRoleKey}` } : {}),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ password: String(newPassword) }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(err?.msg || err?.message || "Failed to update password"), { status: response.status });
+    }
+    return response.json().catch(() => ({ ok: true }));
+  }
+
   async #db(path, { method = "GET", body, query = "", exactCount = false, range = "0-0" } = {}) {
     const isModernApiKey =
       this.serviceRoleKey.startsWith("sb_secret_") ||

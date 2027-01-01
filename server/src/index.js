@@ -1261,6 +1261,66 @@ const server = createServer(async (req, res) => {
         const member = await parityStore.toggleTeamMember(teamMatch[1], body.is_active);
         return member ? send(res, 200, { member }) : send(res, 404, { error: "Team member not found" });
       }
+      if (req.method === "DELETE" && teamMatch) {
+        return send(res, 200, await parityStore.deleteTeamMember(teamMatch[1]));
+      }
+
+      // ---- Owner Password Change & 6-Digit Email Reset ----
+      if (req.method === "POST" && url.pathname === "/api/admin/auth/change-password") {
+        const body = await readJson(req);
+        const newPassword = String(body.newPassword || "");
+        if (newPassword.length < 8) {
+          return send(res, 400, { error: "New password must be at least 8 characters." });
+        }
+        await supabase.updateAuthUserPassword(admin.id, newPassword);
+        void accessGuard.logSecurityEvent({
+          eventType: "admin_password_changed",
+          severity: "high",
+          actorId: admin.id,
+          rawIp: clientIp,
+          route: url.pathname,
+        });
+        return send(res, 200, { ok: true, message: "Password updated. Sign in again on other devices." });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/auth/reset-code") {
+        const targetEmail = String(admin.email || "").trim().toLowerCase();
+        if (!targetEmail) return send(res, 400, { error: "Admin email not available." });
+        const code = parityStore.createResetCode(targetEmail, admin.id);
+        const out = await notifier.sendAlert({
+          subject: "COKITOMI Admin — Your 6-Digit Password Reset Code",
+          text: `Your 6-digit COKITOMI Admin password reset code is: ${code} (expires in 15 minutes).`,
+          html: `<p>Your 6-digit COKITOMI Admin password reset code is:</p><h2 style="letter-spacing:4px;">${code}</h2><p>This code expires in 15 minutes.</p>`,
+        });
+        return send(res, 200, {
+          sent: Boolean(out.emailSent),
+          email: targetEmail,
+          reason: out.skippedReason || null,
+        });
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/admin/auth/reset-confirm") {
+        const body = await readJson(req);
+        const targetEmail = String(body.email || admin.email || "").trim().toLowerCase();
+        const code = String(body.code || "").trim();
+        const newPassword = String(body.newPassword || "");
+        if (newPassword.length < 8) {
+          return send(res, 400, { error: "New password must be at least 8 characters." });
+        }
+        const check = parityStore.verifyResetCode(targetEmail, code);
+        if (!check.valid) {
+          return send(res, 400, { error: check.reason });
+        }
+        await supabase.updateAuthUserPassword(check.userId || admin.id, newPassword);
+        void accessGuard.logSecurityEvent({
+          eventType: "admin_password_reset_confirmed",
+          severity: "high",
+          actorId: admin.id,
+          rawIp: clientIp,
+          route: url.pathname,
+        });
+        return send(res, 200, { ok: true, message: "Password reset successfully." });
+      }
 
       if (req.method === "GET" && url.pathname === "/api/admin/apps") {
         return send(res, 200, { apps: parityStore.listInstalledApps() });

@@ -138,14 +138,40 @@ export async function renderSecurityView(host, api) {
       });
       await loadApps();
 
-      // Developer Access & Granular Permissions
+      // Developer Access & Granular Permissions (Grant & Remove Access)
       const teamCard = make("section", "admin-record");
-      teamCard.append(make("h3", "", "Developer Access & Granular Permissions"));
-      const teamForm = make("form", "admin-toolbar");
+      teamCard.append(
+        make("h3", "", "Developer Access & Granular Permissions"),
+        make("p", "record-meta", "Grant developer access with specific tab permissions, or revoke / permanently remove access anytime.")
+      );
+      const teamForm = make("form", "admin-edit-form");
+      const devEmailWrap = make("label", "admin-field");
+      devEmailWrap.append(make("span", "", "Developer Email"));
       const devEmail = make("input"); devEmail.type = "email"; devEmail.placeholder = "developer@cokitomi.shop"; devEmail.required = true;
-      const devPerms = make("input"); devPerms.value = "store_editor,products,orders,analytics,checkout_alerts,customers"; devPerms.setAttribute("aria-label", "Permissions");
+      devEmailWrap.append(devEmail);
+
+      const permWrap = make("fieldset", "publish-collection-fieldset");
+      permWrap.append(make("legend", "", "Tab Permissions"));
+      const PERM_OPTIONS = [
+        ["store_editor", "Online Store Editor"],
+        ["products", "Products & Collections"],
+        ["orders", "Orders"],
+        ["analytics", "Analytics"],
+        ["checkout_alerts", "Checkout Alerts"],
+        ["customers", "Customers"],
+      ];
+      const permChecks = [];
+      for (const [val, lbl] of PERM_OPTIONS) {
+        const cLabel = make("label", "admin-checkbox");
+        const cb = make("input"); cb.type = "checkbox"; cb.value = val; cb.checked = true;
+        cLabel.append(cb, make("span", "", lbl));
+        permChecks.push(cb);
+        permWrap.append(cLabel);
+      }
+
       const devBtn = make("button", "primary-button", "Grant Access"); devBtn.type = "submit";
-      teamForm.append(devEmail, devPerms, devBtn);
+      const teamStatus = make("p", "admin-notice"); teamStatus.setAttribute("role", "status");
+      teamForm.append(devEmailWrap, permWrap, devBtn, teamStatus);
       const teamList = make("div", "admin-product-list");
       teamCard.append(teamForm, teamList);
       statusHost.append(teamCard);
@@ -163,32 +189,133 @@ export async function renderSecurityView(host, api) {
           const info = make("div", "");
           info.append(
             make("strong", "", `${m.email} (${m.role})`),
-            make("p", "record-meta", `Permissions: ${(m.permissions || []).join(", ")} · ${m.is_active ? "Active" : "Revoked"}`)
+            make("p", "record-meta", `Permissions: ${(m.permissions || []).join(", ") || "None"} · ${m.is_active ? "Active" : "Revoked"}`)
           );
-          const btn = make("button", "quiet-button", m.is_active ? "Revoke" : "Restore");
-          btn.type = "button";
-          btn.addEventListener("click", async () => {
+          const acts = make("div", "admin-record-actions");
+          const toggleBtn = make("button", "quiet-button", m.is_active ? "Revoke Access" : "Restore Access");
+          toggleBtn.type = "button";
+          toggleBtn.addEventListener("click", async () => {
             await api(`/api/admin/team/${m.id}`, { method: "PATCH", body: JSON.stringify({ is_active: !m.is_active }) });
             await loadTeam();
           });
-          row.append(info, btn);
+          const removeBtn = make("button", "quiet-button", "Remove");
+          removeBtn.type = "button";
+          removeBtn.addEventListener("click", async () => {
+            await api(`/api/admin/team/${m.id}`, { method: "DELETE" });
+            teamStatus.textContent = `Removed access for ${m.email}.`;
+            await loadTeam();
+          });
+          acts.append(toggleBtn, removeBtn);
+          row.append(info, acts);
           teamList.append(row);
         }
       };
       teamForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const selectedPerms = permChecks.filter((cb) => cb.checked).map((cb) => cb.value);
         await api("/api/admin/team", {
           method: "POST",
           body: JSON.stringify({
             email: devEmail.value.trim(),
             role: "developer",
-            permissions: devPerms.value.split(",").map((s) => s.trim()).filter(Boolean),
+            permissions: selectedPerms,
           }),
         });
+        teamStatus.textContent = `Granted access to ${devEmail.value.trim()}.`;
         devEmail.value = "";
         await loadTeam();
       });
       await loadTeam();
+
+      // Owner Password Change & 6-Digit Email Reset
+      const pwCard = make("section", "admin-record");
+      pwCard.append(
+        make("h3", "", "Owner Password & 6-Digit Email Reset"),
+        make("p", "record-meta", "Change your admin password directly or reset it with a 6-digit verification code sent to your owner email.")
+      );
+
+      const pwForm = make("form", "admin-edit-form");
+      const newPwWrap = make("label", "admin-field");
+      newPwWrap.append(make("span", "", "New Password (min. 8 chars)"));
+      const newPwInp = make("input"); newPwInp.type = "password"; newPwInp.minLength = 8; newPwInp.required = true;
+      newPwWrap.append(newPwInp);
+
+      const confirmPwWrap = make("label", "admin-field");
+      confirmPwWrap.append(make("span", "", "Confirm New Password"));
+      const confirmPwInp = make("input"); confirmPwInp.type = "password"; confirmPwInp.minLength = 8; confirmPwInp.required = true;
+      confirmPwWrap.append(confirmPwInp);
+
+      const changePwBtn = make("button", "primary-button", "Update Password"); changePwBtn.type = "submit";
+      const pwStatus = make("p", "admin-notice"); pwStatus.setAttribute("role", "status");
+      pwForm.append(newPwWrap, confirmPwWrap, changePwBtn, pwStatus);
+
+      pwForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (newPwInp.value !== confirmPwInp.value) {
+          pwStatus.textContent = "Passwords do not match.";
+          return;
+        }
+        changePwBtn.disabled = true;
+        pwStatus.textContent = "Updating password…";
+        try {
+          const out = await api("/api/admin/auth/change-password", {
+            method: "POST",
+            body: JSON.stringify({ newPassword: newPwInp.value }),
+          });
+          pwForm.reset();
+          pwStatus.textContent = out?.message || "Password updated.";
+        } catch (err) {
+          pwStatus.textContent = err.message;
+        } finally {
+          changePwBtn.disabled = false;
+        }
+      });
+
+      const resetBar = make("div", "admin-toolbar");
+      const sendCodeBtn = make("button", "quiet-button", "Send 6-Digit Reset Code to Email");
+      sendCodeBtn.type = "button";
+      const codeInp = make("input"); codeInp.type = "text"; codeInp.maxLength = 6; codeInp.placeholder = "6-digit code";
+      const resetPwInp = make("input"); resetPwInp.type = "password"; resetPwInp.minLength = 8; resetPwInp.placeholder = "New password (8+ chars)";
+      const confirmResetBtn = make("button", "primary-button", "Reset Password with Code");
+      confirmResetBtn.type = "button";
+      const resetStatus = make("p", "admin-notice"); resetStatus.setAttribute("role", "status");
+      resetBar.append(sendCodeBtn, codeInp, resetPwInp, confirmResetBtn);
+
+      sendCodeBtn.addEventListener("click", async () => {
+        sendCodeBtn.disabled = true;
+        resetStatus.textContent = "Sending 6-digit code…";
+        try {
+          const out = await api("/api/admin/auth/reset-code", { method: "POST" });
+          resetStatus.textContent = out?.sent
+            ? `6-digit reset code sent to ${out.email}.`
+            : (out?.reason || "Set RESEND_API_KEY & ORDER_ALERT_EMAIL on Render to deliver reset emails.");
+        } catch (err) {
+          resetStatus.textContent = err.message;
+        } finally {
+          sendCodeBtn.disabled = false;
+        }
+      });
+
+      confirmResetBtn.addEventListener("click", async () => {
+        confirmResetBtn.disabled = true;
+        resetStatus.textContent = "Verifying 6-digit code…";
+        try {
+          const out = await api("/api/admin/auth/reset-confirm", {
+            method: "POST",
+            body: JSON.stringify({ code: codeInp.value.trim(), newPassword: resetPwInp.value }),
+          });
+          codeInp.value = "";
+          resetPwInp.value = "";
+          resetStatus.textContent = out?.message || "Password reset successfully.";
+        } catch (err) {
+          resetStatus.textContent = err.message;
+        } finally {
+          confirmResetBtn.disabled = false;
+        }
+      });
+
+      pwCard.append(pwForm, resetBar, resetStatus);
+      statusHost.append(pwCard);
 
       // Payment UID Audit Stream
       const payAuditCard = make("section", "admin-record");

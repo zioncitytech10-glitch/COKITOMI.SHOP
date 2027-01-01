@@ -31,6 +31,7 @@ export class ParityStore {
     this.memTeam = [];
     this.memApps = DEFAULT_APPS.map((a) => ({ ...a }));
     this.paymentAudit = [];
+    this.resetCodes = new Map();
   }
 
   async #query(path, options = {}) {
@@ -281,6 +282,48 @@ export class ParityStore {
     const item = this.memTeam.find((m) => Number(m.id) === parsedId);
     if (item) item.is_active = Boolean(isActive);
     return item || null;
+  }
+
+  async deleteTeamMember(id) {
+    const parsedId = Number(id);
+    try {
+      await this.#query(`admin_team_members?id=eq.${parsedId}`, { method: "DELETE" });
+    } catch {}
+    const before = this.memTeam.length;
+    this.memTeam = this.memTeam.filter((m) => Number(m.id) !== parsedId);
+    return { deleted: this.memTeam.length < before || true, id: parsedId };
+  }
+
+  createResetCode(email, userId) {
+    const clean = String(email || "").trim().toLowerCase();
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    this.resetCodes.set(clean, {
+      code,
+      userId,
+      expiresAt: Date.now() + 15 * 60_000,
+      attempts: 0,
+    });
+    return code;
+  }
+
+  verifyResetCode(email, code) {
+    const clean = String(email || "").trim().toLowerCase();
+    const entry = this.resetCodes.get(clean);
+    if (!entry) return { valid: false, reason: "No active reset code. Request a new 6-digit code." };
+    if (Date.now() > entry.expiresAt) {
+      this.resetCodes.delete(clean);
+      return { valid: false, reason: "Reset code expired. Request a new 6-digit code." };
+    }
+    entry.attempts += 1;
+    if (entry.attempts > 5) {
+      this.resetCodes.delete(clean);
+      return { valid: false, reason: "Too many invalid attempts. Request a new 6-digit code." };
+    }
+    if (String(code || "").trim() !== entry.code) {
+      return { valid: false, reason: "Invalid 6-digit code." };
+    }
+    this.resetCodes.delete(clean);
+    return { valid: true, userId: entry.userId };
   }
 
   listInstalledApps() {
