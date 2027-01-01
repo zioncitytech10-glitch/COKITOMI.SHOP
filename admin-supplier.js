@@ -10,7 +10,7 @@ const slugify = (text) => String(text).normalize("NFKD").toLowerCase().replace(/
 
 export async function renderSupplierView(host, api) {
   host.replaceChildren(
-    make("h2", "section-title", "Supplier product research (AliExpress & CJ)"),
+    make("h2", "section-title", "Supplier product research (AliExpress)"),
     make("p", "section-copy", "Research teddy bears, rose bouquets and selected romantic gifts with a 50% target post-fee profit margin. Results stay private until you approve and explicitly publish them.")
   );
 
@@ -64,14 +64,6 @@ export async function renderSupplierView(host, api) {
   refreshAeBtn.addEventListener("click", () => { void loadAeStatus(); });
 
   const toolbar = make("div", "supplier-toolbar");
-  const providerSelect = document.createElement("select");
-  providerSelect.setAttribute("aria-label", "Supplier source for research");
-  for (const [key, label] of [["aliexpress", "AliExpress Open Service"], ["cj", "CJ Dropshipping (Legacy)"]]) {
-    const opt = document.createElement("option");
-    opt.value = key;
-    opt.textContent = label;
-    providerSelect.append(opt);
-  }
   const category = document.createElement("select"); category.setAttribute("aria-label", "Product research category");
   for (const [key, label] of [["teddy_bears", "Teddy Bears"], ["rose_bouquets", "Roses & Flower Bouquets"], ["romantic_gifts", "Romantic Gifts & Gift Bundles"]]) {
     const option = document.createElement("option"); option.value = key; option.textContent = label; category.append(option);
@@ -89,17 +81,12 @@ export async function renderSupplierView(host, api) {
   const search = make("button", "primary-button", "Research Teddy Bears"); search.type = "button";
   const status = document.createElement("select"); status.setAttribute("aria-label", "Recommendation status");
   for (const [item, label] of [["pending","Pending recommendations"],["approved","Approved recommendations"],["rejected","Rejected recommendations"],["trash","Trash / Restore"]]) { const option = document.createElement("option"); option.value = item; option.textContent = label; status.append(option); }
-  const supplierFilter = document.createElement("select");
-  supplierFilter.setAttribute("aria-label", "Filter recommendations by supplier");
-  for (const [item, label] of [["all", "All suppliers"], ["AliExpress", "AliExpress only"], ["CJdropshipping", "CJ Dropshipping only"]]) {
-    const option = document.createElement("option"); option.value = item; option.textContent = label; supplierFilter.append(option);
-  }
   const recommendationCategory = document.createElement("select");
   recommendationCategory.setAttribute("aria-label", "Filter recommendations by product category");
   for (const [item, label] of [["all","All product categories"],["teddy_bears","Teddy Bears"],["rose_bouquets","Roses & Flower Bouquets"],["romantic_gifts","Romantic Gifts & Gift Bundles"]]) {
     const option = document.createElement("option"); option.value = item; option.textContent = label; recommendationCategory.append(option);
   }
-  toolbar.append(providerSelect, category, occasionSelect, search, status, supplierFilter, recommendationCategory); host.append(toolbar);
+  toolbar.append(category, occasionSelect, search, status, recommendationCategory); host.append(toolbar);
   category.addEventListener("change", () => { search.textContent = `Research ${category.options[category.selectedIndex].text}`; });
   const notice = make("p", "admin-notice"); notice.setAttribute("role", "status"); host.append(notice);
   syncInvBtn.addEventListener("click", async () => {
@@ -164,12 +151,9 @@ export async function renderSupplierView(host, api) {
       const result = await api(`/api/admin/recommendations?status=${encodeURIComponent(status.value)}&limit=100`);
       list.replaceChildren();
       const allRecommendations = result.recommendations || [];
-      const bySupplier = supplierFilter.value === "all"
-        ? allRecommendations
-        : allRecommendations.filter((item) => (item.supplier_data?.supplier || "CJdropshipping") === supplierFilter.value);
       const filteredRecommendations = recommendationCategory.value === "all"
-        ? bySupplier
-        : bySupplier.filter((item) => item.research_signals?.product_category === recommendationCategory.value);
+        ? allRecommendations
+        : allRecommendations.filter((item) => item.research_signals?.product_category === recommendationCategory.value);
       clearPending.hidden = status.value !== "pending" || !allRecommendations.length;
       clearRejected.hidden = status.value !== "rejected" || !allRecommendations.length;
       emptyTrash.hidden = status.value !== "trash" || !allRecommendations.length;
@@ -184,16 +168,13 @@ export async function renderSupplierView(host, api) {
     } catch (error) { list.replaceChildren(make("p", "admin-notice", error.message)); }
   };
   status.addEventListener("change", refresh);
-  supplierFilter.addEventListener("change", refresh);
   recommendationCategory.addEventListener("change", refresh);
   search.addEventListener("click", async () => {
-    const isAe = providerSelect.value === "aliexpress";
-    const providerLabel = isAe ? "AliExpress" : "CJ";
+    const providerLabel = "AliExpress";
     search.disabled = true; outcomeDetails.hidden = true; outcomeList.replaceChildren();
     notice.textContent = `Searching ${providerLabel} and gathering available product, variant, stock, review and US shipping data…`;
     try {
-      const endpoint = isAe ? "/api/admin/aliexpress/research" : "/api/admin/cj/research";
-      const result = await api(endpoint, {
+      const result = await api("/api/admin/aliexpress/research", {
         method: "POST",
         body: JSON.stringify({
           category: category.value,
@@ -203,7 +184,7 @@ export async function renderSupplierView(host, api) {
       });
       status.value = "pending"; const d = result.diagnostics || {};
       const failureSummary = Array.isArray(d.failures) && d.failures.length
-        ? " Diagnostics: " + d.failures.map((item) => `${item.phase}: ${item.classification}${item.providerCode ? ` (code ${item.providerCode})` : ""}${item.rateLimitReason ? ` [${item.rateLimitReason}]` : ""}${item.endpoint ? ` at ${item.endpoint}` : ""}${item.productId ? ` for product ${item.productId}` : ""}${item.requestId ? ` [CJ request ${item.requestId}]` : ""}${item.stage ? ` [stage ${item.stage}]` : ""}${item.errorType ? ` [${item.errorType}]` : ""}${item.referenceHint ? ` [${item.referenceHint}]` : ""}`).join("; ")
+        ? " Diagnostics: " + d.failures.map((item) => `${item.phase}: ${item.classification}${item.providerCode ? ` (code ${item.providerCode})` : ""}${item.rateLimitReason ? ` [${item.rateLimitReason}]` : ""}${item.endpoint ? ` at ${item.endpoint}` : ""}${item.productId ? ` for product ${item.productId}` : ""}${item.requestId ? ` [request ${item.requestId}]` : ""}${item.stage ? ` [stage ${item.stage}]` : ""}${item.errorType ? ` [${item.errorType}]` : ""}${item.referenceHint ? ` [${item.referenceHint}]` : ""}`).join("; ")
         : "";
       const reconciliation = d.reconciliation?.reconciled === false ? " Candidate accounting requires review." : "";
       const created = Number.isSafeInteger(d.recommendationsCreated) ? d.recommendationsCreated : (result.saved ?? 0);
@@ -238,7 +219,7 @@ export async function renderSupplierView(host, api) {
       notice.textContent = `${rateLimitWarning} ${recordSummary}${pendingCapNote} Live ${providerLabel} searches: ${liveSucceeded}/${liveAttempted} successful (cached: ${d.searchesFromCache ?? 0}, rate-limited: ${d.searchesRateLimited ?? 0}, skipped: ${d.searchesSkipped ?? 0}); products: ${d.productsReturned ?? 0}; unique: ${d.uniqueProducts ?? 0}; evaluated: ${d.productsEvaluated ?? 0} (${d.productsPassed ?? 0} passed, ${d.productsRejected ?? 0} rejected); skipped: ${d.productsSkipped ?? 0}; duplicates: ${d.duplicateRequests ?? d.duplicateSearchResults ?? 0}; API failures: ${d.apiFailures ?? d.evaluationFailures ?? 0}; rate-limited requests: ${d.rateLimitedRequests ?? 0}; rate-limit deferrals: ${d.rateLimitDeferrals ?? 0}; retries: ${d.retriedRequests ?? 0}; recoveries: ${d.recoveredRequests ?? 0}.${circuitNote}${reconciliation}${failureSummary}`;
       const outcomes = Array.isArray(d.candidateOutcomes) ? d.candidateOutcomes : [];
       for (const item of outcomes) {
-        const label = `${String(item.outcome || "unknown").replaceAll("_", " ")}: ${item.title || item.productId || "CJ product"} — ${item.reason || "No reason returned"}`;
+        const label = `${String(item.outcome || "unknown").replaceAll("_", " ")}: ${item.title || item.productId || "AliExpress product"} — ${item.reason || "No reason returned"}`;
         outcomeList.append(make("li", "", label));
       }
       outcomeDetails.hidden = !outcomes.length;
@@ -254,7 +235,7 @@ function renderRecommendation(rec, api, refresh) {
   const head = make("div", "admin-record-head");
   if (rec.image_url) { const image = make("img", "admin-record-image"); image.src = rec.image_url; image.alt = ""; image.loading = "lazy"; head.append(image); }
   const summary = make("div", "admin-record-summary");
-  const supplierName = rec.supplier_data?.supplier || (String(rec.cj_product_id || "").startsWith("ae:") ? "AliExpress" : "CJdropshipping");
+  const supplierName = rec.supplier_data?.supplier || "AliExpress";
   const displaySupplierId = rec.supplier_data?.supplier_product_id || String(rec.cj_product_id || "").replace(/^ae:/, "");
   summary.append(make("h3", "", rec.title), make("p", "", `${supplierName} · Product ID ${value(displaySupplierId)} · Status: ${rec.status} · Commercial score ${value(rec.commercial_score)}/100`));
   head.append(summary); card.append(head);
@@ -275,7 +256,7 @@ function renderRecommendation(rec, api, refresh) {
   card.append(stats);
   const variants = Array.isArray(rec.variant_data?.variants) ? rec.variant_data.variants : [];
   const details = make("details", "variant-details"); details.append(make("summary", "", `${variants.length} variant${variants.length === 1 ? "" : "s"} · all returned variants`));
-  if (!variants.length) details.append(make("p", "record-meta", "CJ did not return variant details for this recommendation."));
+  if (!variants.length) details.append(make("p", "record-meta", "Supplier did not return variant details for this recommendation."));
   for (const variant of variants) {
     const row = make("div", "supplier-variant");
     if (variant.image_url) { const image = make("img", "variant-image"); image.src = variant.image_url; image.alt = ""; image.loading = "lazy"; row.append(image); }

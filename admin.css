@@ -3206,6 +3206,9 @@ select{
 .admin-auth-logo{
   height:40px;
   width:auto;
+  max-width:140px;
+  object-fit:contain;
+  border-radius:8px;
   display:inline-block;
   vertical-align:middle;
   margin-right:8px;
@@ -3213,6 +3216,8 @@ select{
 .admin-sidebar-logo{
   height:28px;
   width:auto;
+  max-width:120px;
+  object-fit:contain;
   display:block;
   background:#fff8f5;
   padding:3px 6px;

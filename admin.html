@@ -10,13 +10,20 @@
     content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src 'self' https://*.supabase.co https://cokitomi-api.onrender.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'">
 
   <title>COKITOMI Admin</title>
-  <link rel="icon" href="assets/cokitomi-logo.jpg">
+  <meta name="theme-color" content="#1a1816">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="COKITOMI Admin">
+  <link rel="manifest" href="admin-manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/cokitomi-favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/cokitomi-icon-180.png">
 
-  <link rel="stylesheet" href="admin.css?v=20261221-logo">
+  <link rel="stylesheet" href="admin.css?v=20270101-2">
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js"></script>
-  <script src="admin.js?v=20270101-2" type="module"></script>
+  <script src="admin.js?v=20270101-3" type="module"></script>
 </head>
 
 <body>
@@ -338,6 +345,25 @@
 
           <div class="account-tools">
             <span class="env-pill" title="Connected to cokitomi-api.onrender.com">Live API</span>
+
+            <button
+              class="quiet-button"
+              type="button"
+              id="enableAlertsBtn"
+              title="Enable instant browser/phone alerts for new orders"
+            >
+              🔔 Alerts
+            </button>
+
+            <button
+              class="quiet-button"
+              type="button"
+              id="installAppBtn"
+              hidden
+              title="Install COKITOMI Admin on your phone"
+            >
+              📲 Install App
+            </button>
 
             <button
               class="sidekick-trigger-btn"

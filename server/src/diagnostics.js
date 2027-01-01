@@ -67,7 +67,7 @@ async function check(provider, operation) {
   }
 }
 
-export async function runConnectivityDiagnostic({ authorization, diagnosticToken, supabase, cj }) {
+export async function runConnectivityDiagnostic({ authorization, diagnosticToken, supabase }) {
   if (typeof diagnosticToken !== "string" || diagnosticToken.length < 32) {
     return { httpStatus: 503, body: { error: "Diagnostic unavailable" } };
   }
@@ -75,16 +75,12 @@ export async function runConnectivityDiagnostic({ authorization, diagnosticToken
     return { httpStatus: 401, body: { error: "Unauthorized" } };
   }
 
-  const [supabaseCheck, cjCheck] = await Promise.all([
-    check("supabase", () => supabase.checkConnectivity()),
-    check("cj", () => cj.checkConnectivity()),
-  ]);
+  const supabaseCheck = await check("supabase", () => supabase.checkConnectivity());
   const checks = {
     server: { status: "ok" },
     supabase: supabaseCheck,
-    cj: cjCheck,
   };
-  const healthy = supabaseCheck.status === "ok" && cjCheck.status === "ok";
+  const healthy = supabaseCheck.status === "ok";
   return {
     httpStatus: healthy ? 200 : 503,
     body: { status: healthy ? "healthy" : "degraded", checks },

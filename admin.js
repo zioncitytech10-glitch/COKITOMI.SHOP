@@ -1805,6 +1805,116 @@ import {
     };
   }
 
+  let lastKnownOrderCount = null;
+  let swRegistration = null;
+  let deferredInstallPrompt = null;
+
+  function playOrderChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch {
+      // Ignore audio autoplay blocks
+    }
+  }
+
+  function notifyNewOrders(newOrdersCount) {
+    playOrderChime();
+    const isTest = newOrdersCount <= 0;
+    const title = isTest
+      ? "COKITOMI Order Alerts Active"
+      : `New COKITOMI Order${newOrdersCount > 1 ? "s" : ""}!`;
+    const body = isTest
+      ? "You will be notified immediately whenever a new customer order arrives."
+      : `${newOrdersCount} new order${newOrdersCount > 1 ? "s" : ""} just arrived. Tap to review in Orders.`;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (swRegistration?.showNotification) {
+      void swRegistration.showNotification(title, {
+        body,
+        icon: "./assets/cokitomi-icon-192.png",
+        badge: "./assets/cokitomi-favicon-32.png",
+        tag: "cokitomi-order-alert",
+        renotify: true,
+        data: { url: "./admin.html#/orders" },
+      });
+    } else {
+      new Notification(title, { body, icon: "./assets/cokitomi-icon-192.png" });
+    }
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./admin-sw.js").then((reg) => {
+      swRegistration = reg;
+    }).catch(() => {});
+  }
+
+  const installAppBtn = document.getElementById("installAppBtn");
+  const isStandalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone === true;
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (installAppBtn && !isStandalone) {
+      installAppBtn.hidden = false;
+    }
+  });
+
+  if (installAppBtn && isIos && !isStandalone) {
+    installAppBtn.hidden = false;
+  }
+
+  installAppBtn?.addEventListener("click", async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === "accepted") installAppBtn.hidden = true;
+      deferredInstallPrompt = null;
+      return;
+    }
+    if (isIos) {
+      window.alert("To install COKITOMI Admin on your iPhone/iPad:\n1. Tap the Share button (box with arrow) in Safari.\n2. Scroll down and tap 'Add to Home Screen'.\n3. Tap 'Add'.");
+    }
+  });
+
+  const enableAlertsBtn = document.getElementById("enableAlertsBtn");
+  function syncAlertsButton() {
+    if (!enableAlertsBtn) return;
+    if (typeof Notification === "undefined") {
+      enableAlertsBtn.hidden = true;
+      return;
+    }
+    if (Notification.permission === "granted") {
+      enableAlertsBtn.textContent = "🔔 Alerts On";
+    } else if (Notification.permission === "denied") {
+      enableAlertsBtn.textContent = "🔕 Alerts Blocked";
+    } else {
+      enableAlertsBtn.textContent = "🔔 Alerts";
+    }
+  }
+  syncAlertsButton();
+
+  enableAlertsBtn?.addEventListener("click", async () => {
+    if (typeof Notification === "undefined") return;
+    const perm = await Notification.requestPermission();
+    syncAlertsButton();
+    if (perm === "granted") {
+      notifyNewOrders(0);
+    }
+  });
+
   // Real-time store sync every 30s & on tab focus (skips while user is typing in a form)
   function runRealtimeSync() {
     if (!adminApi || dashboardView.hidden || document.hidden) return;
@@ -1812,7 +1922,15 @@ import {
     if (active === "INPUT" || active === "TEXTAREA" || active === "SELECT") return;
     const { section } = parseRoute();
     if (["overview", "orders", "customers", "analytics", "finance", "marketing"].includes(section)) {
-      void Promise.resolve(handleRoute()).finally(updateLiveSyncBadge);
+      void Promise.resolve(handleRoute()).then(() => {
+        const currentOrders = Number(overviewData?.orders?.total?.value);
+        if (Number.isFinite(currentOrders)) {
+          if (lastKnownOrderCount !== null && currentOrders > lastKnownOrderCount) {
+            notifyNewOrders(currentOrders - lastKnownOrderCount);
+          }
+          lastKnownOrderCount = currentOrders;
+        }
+      }).finally(updateLiveSyncBadge);
     }
   }
 
