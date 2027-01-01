@@ -30,7 +30,7 @@ services:
       - key: ORDER_ALERT_EMAIL
         sync: false
       - key: ORDER_FROM_EMAIL
-        value: COKITOMI Orders <orders@cokitomi.shop>
+        value: COKITOMI Orders <orders@cokitomi.com>
       - key: STOREFRONT_BASE_URL
         value: https://cokitomi.com
       - key: CJ_API_KEY

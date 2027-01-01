@@ -118,7 +118,7 @@ export async function renderOnlineStoreView(host, navigate, api = null) {
 
   addField("storeName", "Storefront Brand Name", "COKITOMI.SHOP");
   addField("storeUrl", "Live Storefront URL", "https://cokitomi.com");
-  addField("supportEmail", "Customer Support Email", "support@cokitomi.shop", "email");
+  addField("supportEmail", "Customer Support Email", "support@cokitomi.com", "email");
   addField("freeShippingThreshold", "Free US Shipping Threshold (USD)", "75.00", "number");
   addField("announcementText", "Announcement Banner", "Free US Shipping on orders $75+ · PriceGuard Verified");
   addField("seoDescription", "SEO Store Description", "Thoughtful teddy bear gifts, preserved rose bouquets, and keepsakes for birthdays, anniversaries, and romantic moments.", "textarea");

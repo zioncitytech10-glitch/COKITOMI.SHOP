@@ -7,7 +7,7 @@ const DEFAULT_SETTINGS = {
   hero_subtitle: "Thoughtful teddy bears, preserved rose bouquets, and keepsakes.",
   free_shipping_threshold: 75,
   delivery_window: "7–14 business days (US)",
-  support_email: "support@cokitomi.shop",
+  support_email: "support@cokitomi.com",
   support_phone: "",
 };
 

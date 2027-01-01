@@ -91,7 +91,7 @@
             <a href="privacy-policy.html">Privacy Policy</a><a href="terms.html">Terms &amp; Conditions</a>
             <a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="account.html">My account</a><a href="cart.html">Shopping bag</a>
           </nav>
-          <small>© <span>${new Date().getFullYear()}</span> COKITOMI.SHOP · support@cokitomi.shop · All rights reserved.</small>
+          <small>© <span>${new Date().getFullYear()}</span> COKITOMI.SHOP · support@cokitomi.com · All rights reserved.</small>
           <p class="demo-disclaimer">PriceGuard verified checkout · Free US shipping over $75</p>
         </footer>`;
     }
@@ -601,7 +601,7 @@
     if (!form) return;
     form.addEventListener("submit", event => {
       event.preventDefault();
-      document.getElementById("contactFeedback").textContent = "This demo form does not send messages yet. Please email hello@cokitomi.shop and we’ll be happy to help.";
+      document.getElementById("contactFeedback").textContent = "This demo form does not send messages yet. Please email hello@cokitomi.com and we’ll be happy to help.";
       form.reset();
     });
   }

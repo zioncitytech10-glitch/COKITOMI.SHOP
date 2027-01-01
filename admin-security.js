@@ -147,7 +147,7 @@ export async function renderSecurityView(host, api) {
       const teamForm = make("form", "admin-edit-form");
       const devEmailWrap = make("label", "admin-field");
       devEmailWrap.append(make("span", "", "Developer Email"));
-      const devEmail = make("input"); devEmail.type = "email"; devEmail.placeholder = "developer@cokitomi.shop"; devEmail.required = true;
+      const devEmail = make("input"); devEmail.type = "email"; devEmail.placeholder = "developer@cokitomi.com"; devEmail.required = true;
       devEmailWrap.append(devEmail);
 
       const permWrap = make("fieldset", "publish-collection-fieldset");

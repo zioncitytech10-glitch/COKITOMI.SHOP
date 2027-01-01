@@ -1405,7 +1405,7 @@ const server = createServer(async (req, res) => {
           order: {
             id: "test-alert",
             order_number: "COK-TEST-0001",
-            email: admin.email || "owner@cokitomi.shop",
+            email: admin.email || "owner@cokitomi.com",
             status: "paid",
             currency: "USD",
             total: 49.99,

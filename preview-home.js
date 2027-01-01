@@ -716,7 +716,7 @@
 
       if (/order|track|shipping|delivery|package|arrive|status|return|refund/.test(q)) {
         return {
-          reply: "Here's how we can support your order & delivery: Orders are processed in 1–3 business days and delivered in 7–14 business days (US) or 10–18 business days (international), with Free US Shipping on orders $75+. Check your status anytime in Account → Orders or email support@cokitomi.shop.",
+          reply: "Here's how we can support your order & delivery: Orders are processed in 1–3 business days and delivered in 7–14 business days (US) or 10–18 business days (international), with Free US Shipping on orders $75+. Check your status anytime in Account → Orders or email support@cokitomi.com.",
           recommendation: null,
         };
       }
@@ -832,7 +832,7 @@
         "VERSION:2.0",
         "PRODID:-//COKITOMI.SHOP//Gift Reminder//EN",
         "BEGIN:VEVENT",
-        `UID:cokitomi-${ymd}-${Date.now()}@cokitomi.shop`,
+        `UID:cokitomi-${ymd}-${Date.now()}@cokitomi.com`,
         `DTSTAMP:${ymd}T090000Z`,
         `DTSTART;VALUE=DATE:${ymd}`,
         `SUMMARY:COKITOMI Reminder: ${rem.person}'s ${rem.occasion}`,

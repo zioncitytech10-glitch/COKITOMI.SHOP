@@ -91,7 +91,7 @@ export function loadConfig(env = process.env) {
     analyticsConfigured: Boolean(cleanOptionalSecret(env.ANALYTICS_PROPERTY_ID) || cleanOptionalSecret(env.GA4_PROPERTY_ID)),
     resendApiKey: cleanOptionalSecret(env.RESEND_API_KEY),
     orderAlertEmail: cleanOptionalSecret(env.ORDER_ALERT_EMAIL),
-    orderFromEmail: cleanOptionalSecret(env.ORDER_FROM_EMAIL) || "COKITOMI Orders <orders@cokitomi.shop>",
+    orderFromEmail: cleanOptionalSecret(env.ORDER_FROM_EMAIL) || "COKITOMI Orders <orders@cokitomi.com>",
     orderAlertWebhookUrl: cleanOptionalSecret(env.ORDER_ALERT_WEBHOOK_URL),
     supabaseUrl: supabaseUrl.toString().replace(/\/$/, ""),
     supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY,

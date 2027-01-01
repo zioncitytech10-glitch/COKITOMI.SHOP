@@ -31,7 +31,7 @@
         statusEl.textContent = `Claim submitted! Automated eligibility check: ${elig}. Our team will email you shortly.`;
       }
     } catch {
-      if (statusEl) statusEl.textContent = "Network error. Please email support@cokitomi.shop directly.";
+      if (statusEl) statusEl.textContent = "Network error. Please email support@cokitomi.com directly.";
     } finally {
       if (btn) btn.disabled = false;
     }

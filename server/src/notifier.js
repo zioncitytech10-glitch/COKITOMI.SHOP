@@ -13,13 +13,13 @@ export class OrderNotifier {
   constructor({
     resendApiKey = "",
     alertEmail = "",
-    fromEmail = "COKITOMI Orders <orders@cokitomi.shop>",
+    fromEmail = "COKITOMI Orders <orders@cokitomi.com>",
     webhookUrl = "",
     storefrontBaseUrl = "https://cokitomi.com",
   } = {}) {
     this.resendApiKey = String(resendApiKey || "").trim();
     this.alertEmail = String(alertEmail || "").trim();
-    this.fromEmail = String(fromEmail || "COKITOMI Orders <orders@cokitomi.shop>").trim();
+    this.fromEmail = String(fromEmail || "COKITOMI Orders <orders@cokitomi.com>").trim();
     this.webhookUrl = String(webhookUrl || "").trim();
     this.storefrontBaseUrl = String(storefrontBaseUrl || "").replace(/\/$/, "");
   }
