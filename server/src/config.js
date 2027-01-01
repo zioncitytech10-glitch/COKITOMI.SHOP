@@ -56,12 +56,12 @@ export function loadConfig(env = process.env) {
   if (diagnosticBearerToken && diagnosticBearerToken.length < 32) throw new Error("DIAGNOSTIC_BEARER_TOKEN must be at least 32 characters");
 
   if (allowedOrigins.includes("https://zioncitytech10-glitch.github.io")) {
-    for (const customOrigin of ["https://cokitomi.shop", "https://www.cokitomi.shop"]) {
+    for (const customOrigin of ["https://cokitomi.com", "https://www.cokitomi.com", "https://cokitomi.shop", "https://www.cokitomi.shop"]) {
       if (!allowedOrigins.includes(customOrigin)) allowedOrigins.push(customOrigin);
     }
   }
   const storefrontBaseUrl = cleanOptionalSecret(env.STOREFRONT_BASE_URL)
-    || "https://cokitomi.shop";
+    || "https://cokitomi.com";
 
   return Object.freeze({
     aliexpressAppKey: cleanOptionalSecret(env.ALIEXPRESS_APP_KEY),

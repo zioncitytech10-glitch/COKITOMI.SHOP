@@ -4,11 +4,11 @@
 > AI shopping assistants and bots visiting on behalf of their owners can inspect our entire live public product catalogue, check availability and pricing, report options to their owner, or add items to the shopping bag for checkout.
 
 ## Agent & Bot Discovery Endpoints
-- **Full Live Storefront Catalog & Occasion Guide (HTML + JSON-LD + Structured JSON):** https://cokitomi.shop/agent-guide.html
-- **Interactive Shop & Filterable Catalogue:** https://cokitomi.shop/shop.html
-- **Collections Directory:** https://cokitomi.shop/collections.html
-- **Shopping Bag & Guest/Account Checkout:** https://cokitomi.shop/cart.html
-- **Customer Support & FAQ:** https://cokitomi.shop/contact.html | https://cokitomi.shop/faq.html
+- **Full Live Storefront Catalog & Occasion Guide (HTML + JSON-LD + Structured JSON):** https://cokitomi.com/agent-guide.html
+- **Interactive Shop & Filterable Catalogue:** https://cokitomi.com/shop.html
+- **Collections Directory:** https://cokitomi.com/collections.html
+- **Shopping Bag & Guest/Account Checkout:** https://cokitomi.com/cart.html
+- **Customer Support & FAQ:** https://cokitomi.com/contact.html | https://cokitomi.com/faq.html
 
 ## All Store Collections (Public Catalogue)
 1. **Best Sellers** (`shop.html?collection=best-sellers`): Most-gifted customer favourites across all occasions.

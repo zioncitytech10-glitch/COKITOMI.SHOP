@@ -5,4 +5,4 @@ Disallow: /admin/
 Disallow: /aliexpress-callback.html
 Disallow: /marketing-callback.html
 
-Sitemap: https://cokitomi.shop/sitemap.xml
+Sitemap: https://cokitomi.com/sitemap.xml

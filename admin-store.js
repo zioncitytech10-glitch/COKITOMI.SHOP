@@ -117,7 +117,7 @@ export async function renderOnlineStoreView(host, navigate, api = null) {
   };
 
   addField("storeName", "Storefront Brand Name", "COKITOMI.SHOP");
-  addField("storeUrl", "Live Storefront URL", "https://cokitomi.shop");
+  addField("storeUrl", "Live Storefront URL", "https://cokitomi.com");
   addField("supportEmail", "Customer Support Email", "support@cokitomi.shop", "email");
   addField("freeShippingThreshold", "Free US Shipping Threshold (USD)", "75.00", "number");
   addField("announcementText", "Announcement Banner", "Free US Shipping on orders $75+ · PriceGuard Verified");

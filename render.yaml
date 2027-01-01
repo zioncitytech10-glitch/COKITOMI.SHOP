@@ -32,7 +32,7 @@ services:
       - key: ORDER_FROM_EMAIL
         value: COKITOMI Orders <orders@cokitomi.shop>
       - key: STOREFRONT_BASE_URL
-        value: https://cokitomi.shop
+        value: https://cokitomi.com
       - key: CJ_API_KEY
         sync: false
       - key: SUPABASE_URL
