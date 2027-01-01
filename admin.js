@@ -2,7 +2,7 @@ import { logoutAndRedirect } from "./admin-session.js?v=20261219-ui7";
 import { createAdminApi } from "./admin-api.js?v=20261219-ui7";
 import { renderProductsView } from "./admin-products.js?v=20261219-ui7";
 import { renderSupplierView } from "./admin-supplier.js?v=20261219-ui7";
-import { renderSecurityView } from "./admin-security.js?v=20261219-ui7";
+import { renderSecurityView } from "./admin-security.js?v=20270101-2";
 import { renderMarketingView } from "./admin-marketing.js?v=20261219-ui7";
 import { renderAnalyticsView } from "./admin-analytics.js?v=20261219-ui7";
 import { renderFinanceView } from "./admin-finance.js?v=20261219-ui7";
@@ -24,7 +24,7 @@ import {
   renderHorizontalProductBars,
   renderLiveTickerBar,
   renderRotatingGlobeCard,
-} from "./admin-charts.js?v=20270101-1";
+} from "./admin-charts.js?v=20270101-2";
 
 (() => {
   "use strict";
@@ -1792,6 +1792,17 @@ import {
     if (pill) {
       pill.textContent = `Live · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
     }
+  }
+
+  function parseRoute() {
+    const hash = window.location.hash || "#/overview";
+    const clean = hash.replace(/^#\/?/, "");
+    const parts = clean.split("/").filter(Boolean);
+    return {
+      hash,
+      section: parts[0] || "overview",
+      sub: parts[1] ? decodeURIComponent(parts[1]) : null,
+    };
   }
 
   // Real-time store sync every 30s & on tab focus (skips while user is typing in a form)

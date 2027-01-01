@@ -20,6 +20,11 @@ const formatMoney = (v) =>
     ? "Unavailable"
     : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(v));
 
+const formatNumber = (v) =>
+  v === null || v === undefined || !Number.isFinite(Number(v))
+    ? "0"
+    : new Intl.NumberFormat("en-US").format(Number(v));
+
 function buildSmoothPath(points, width, height, padX = 6, padY = 8) {
   if (!points.length) return "";
   const min = Math.min(...points);
